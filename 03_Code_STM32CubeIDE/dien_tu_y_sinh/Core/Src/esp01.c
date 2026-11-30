@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
+extern UART_HandleTypeDef huart1;
+
 /* Bo dem vong nhan UART1 tu ESP-01 */
 #define RING_BUF_SIZE 1024
 static volatile uint8_t ring_buf[RING_BUF_SIZE];
@@ -86,19 +88,6 @@ void USART1_IRQHandler(void)
             rx_head = next_head;
         }
     }
-}
-
-static void UART1_SetBaud(uint32_t baudrate)
-{
-    uint32_t pclk2 = HAL_RCC_GetPCLK2Freq();
-    uint32_t usartdiv = (25u * pclk2) / (4u * baudrate);
-    uint32_t mantissa = usartdiv / 100u;
-    uint32_t fraction = ((usartdiv - (mantissa * 100u)) * 16u + 50u) / 100u;
-    if (fraction >= 16u) {
-        mantissa += 1u;
-        fraction -= 16u;
-    }
-    USART1->BRR = (mantissa << 4) | (fraction & 0x0Fu);
 }
 
 static void ESP01_SendByte(uint8_t b)
@@ -561,22 +550,8 @@ bool ESP01_InitWiFi(const char *ssid, const char *pass)
         snprintf(wifi_pass, sizeof(wifi_pass), "%s", pass);
     }
 
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_USART1_CLK_ENABLE();
-
-    /* PA9: TX (AF Push-Pull), PA10: RX (Input Pull-up) */
-    GPIOA->CRH &= ~(0x0Fu << 4);
-    GPIOA->CRH |= (0x0Bu << 4);
-
-    GPIOA->CRH &= ~(0x0Fu << 8);
-    GPIOA->CRH |= (0x08u << 8);
-    GPIOA->ODR |= (1u << 10);
-
-    UART1_SetBaud(115200u);
-    USART1->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
-
-    NVIC_SetPriority(USART1_IRQn, 0);
-    NVIC_EnableIRQ(USART1_IRQn);
+    /* Bat ngat nhan RXNE cho USART1 da khoi tao tu CubeMX */
+    __HAL_UART_ENABLE_IT(&huart1, UART_IT_RXNE);
 
     HAL_Delay(600);
 

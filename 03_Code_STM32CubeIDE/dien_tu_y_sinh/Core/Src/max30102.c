@@ -171,21 +171,6 @@ static void max30102_read_multi_reg(uint8_t reg, uint8_t *data, uint8_t len) {
 
 void max30102_init(void)
 {
-    // Khởi tạo chân GPIO: PB6 (SCL), PB7 (SDA), PB5 (INT)
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    GPIO_InitTypeDef GPIO_InitStruct = {0};
-
-    GPIO_InitStruct.Pin = MAX30102_SCL_PIN | MAX30102_SDA_PIN;
-    GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
-    GPIO_InitStruct.Pull = GPIO_PULLUP;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(MAX30102_I2C_PORT, &GPIO_InitStruct);
-
-    GPIO_InitStruct.Pin = MAX30102_INT_PIN;
-    GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-    GPIO_InitStruct.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(MAX30102_INT_PORT, &GPIO_InitStruct);
-
     SCL_HIGH();
     SDA_HIGH();
     HAL_Delay(20);

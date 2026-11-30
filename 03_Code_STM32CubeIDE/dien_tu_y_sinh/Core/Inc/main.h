@@ -57,12 +57,22 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define LED_PIN_Pin GPIO_PIN_0
+#define LED_PIN_GPIO_Port GPIOA
+#define BUZ_PIN_Pin GPIO_PIN_1
+#define BUZ_PIN_GPIO_Port GPIOA
 #define TFT_DC_Pin GPIO_PIN_2
 #define TFT_DC_GPIO_Port GPIOA
 #define TFT_RST_Pin GPIO_PIN_3
 #define TFT_RST_GPIO_Port GPIOA
 #define TFT_CS_Pin GPIO_PIN_4
 #define TFT_CS_GPIO_Port GPIOA
+#define MAX_INT_Pin GPIO_PIN_5
+#define MAX_INT_GPIO_Port GPIOB
+#define MAX_SCL_Pin GPIO_PIN_6
+#define MAX_SCL_GPIO_Port GPIOB
+#define MAX_SDA_Pin GPIO_PIN_7
+#define MAX_SDA_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 
