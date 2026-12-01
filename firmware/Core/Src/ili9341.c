@@ -176,13 +176,13 @@ static void ILI9341_Reset() {
 static void ILI9341_WriteCommand(uint8_t cmd) {
     ILI9341_WaitDMA();
     TFT_DC_CMD();
-    HAL_SPI_Transmit(&ILI9341_SPI_PORT, &cmd, 1, HAL_MAX_DELAY);
+    HAL_SPI_Transmit(&ILI9341_SPI_PORT, &cmd, 1, 100);
 }
 
 static void ILI9341_WriteData(uint8_t* buff, size_t buff_size) {
     ILI9341_WaitDMA();
     TFT_DC_DATA();
-    HAL_SPI_Transmit(&ILI9341_SPI_PORT, buff, buff_size, HAL_MAX_DELAY);
+    HAL_SPI_Transmit(&ILI9341_SPI_PORT, buff, buff_size, 100);
 }
 
 static void ILI9341_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
@@ -373,6 +373,9 @@ void ILI9341_Init() {
 //}
 
 static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uint16_t color, uint16_t bgcolor) {
+    if (ch < 32 || ch > 126) {
+        return;
+    }
     uint32_t i, b, j;
     uint32_t pixel_idx = 0;
     uint16_t total_pixels = font.width * font.height;
@@ -397,7 +400,7 @@ static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uin
         }
     }
     TFT_DC_DATA();
-    HAL_SPI_Transmit(&ILI9341_SPI_PORT, dma_buf, pixel_idx, HAL_MAX_DELAY);
+    HAL_SPI_Transmit(&ILI9341_SPI_PORT, dma_buf, pixel_idx, 100);
 }
 
 void ILI9341_WriteString(uint16_t x, uint16_t y, const char* str, FontDef font, uint16_t color, uint16_t bgcolor) {
@@ -439,7 +442,7 @@ void ILI9341_FillRectangle(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint1
     HAL_GPIO_WritePin(ILI9341_DC_GPIO_Port, ILI9341_DC_Pin, GPIO_PIN_SET);
     for(y = h; y > 0; y--) {
         for(x = w; x > 0; x--) {
-            HAL_SPI_Transmit(&ILI9341_SPI_PORT, data, sizeof(data), HAL_MAX_DELAY);
+            HAL_SPI_Transmit(&ILI9341_SPI_PORT, data, sizeof(data), 100);
         }
     }
 

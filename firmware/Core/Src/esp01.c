@@ -11,7 +11,7 @@ static volatile uint16_t rx_tail = 0;
 
 static char wifi_ssid[36] = WIFI_SSID;
 static char wifi_pass[36] = WIFI_PASS;
-static char status_str[24] = "WIFI: TIM MANG";
+static char status_str[24] = "WIFI: CONNECTING";
 
 #define WAVE_BATCH_SIZE 32
 static volatile int16_t wave_batch[WAVE_BATCH_SIZE];
@@ -297,7 +297,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
     case ST_CHECK_WIFI_WAIT:
         ESP01_PumpAtText();
         if (strstr(at_rx_buf, wifi_ssid) != NULL && strstr(at_rx_buf, "OK") != NULL) {
-            ESP01_SetStatus("MQTT: KET NOI");
+            ESP01_SetStatus("MQTT: RETRYING");
             state_tick = now;
             fsm_state = ST_TCP_CIPMODE1_SEND;
         } else if (strstr(at_rx_buf, "No AP") != NULL ||
@@ -308,7 +308,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
         break;
 
     case ST_WIFI_JOIN_SEND: {
-        ESP01_SetStatus("WIFI: TIM MANG");
+        ESP01_SetStatus("WIFI: CONNECTING");
         ESP01_ClearRxState();
         char cmd[112];
         snprintf(cmd, sizeof(cmd), "AT+CWJAP=\"%s\",\"%s\"\r\n", wifi_ssid, wifi_pass);
@@ -322,7 +322,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
         ESP01_PumpAtText();
         if (strstr(at_rx_buf, "OK") != NULL &&
             (strstr(at_rx_buf, "GOT IP") != NULL || strstr(at_rx_buf, "CONNECTED") != NULL)) {
-            ESP01_SetStatus("MQTT: KET NOI");
+            ESP01_SetStatus("MQTT: RETRYING");
             state_tick = now;
             fsm_state = ST_TCP_CIPMODE1_SEND;
         } else if (strstr(at_rx_buf, "FAIL") != NULL ||
@@ -459,7 +459,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
                 }
                 if (strstr(online_ascii_win, "CLOSED") != NULL ||
                     strstr(online_ascii_win, "DISCONNECT") != NULL) {
-                    ESP01_SetStatus("MQTT: MAT MANG");
+                    ESP01_SetStatus("MQTT: OFFLINE");
                     state_tick = now;
                     fsm_state = ST_ESCAPE_SILENCE_1;
                     return;
@@ -467,13 +467,13 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
             }
         }
 
-        if ((now - last_ping_tick >= 15000u) && (now - last_pub_tick >= 35u) && (now - last_pub_tick < 95u)) {
+        if ((now - last_ping_tick >= 15000u) && (now - last_pub_tick >= 35u)) {
             last_ping_tick = now;
             const uint8_t ping_pkt[2] = { 0xC0u, 0x00u };
             ESP01_SendBytes(ping_pkt, 2u);
         }
         if (now - last_pong_tick >= 45000u) {
-            ESP01_SetStatus("MQTT: KET NOI");
+            ESP01_SetStatus("MQTT: RETRYING");
             state_tick = now;
             fsm_state = ST_ESCAPE_SILENCE_1;
             return;
@@ -497,7 +497,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
                 break;
             }
 
-            char json[120];
+            static char json[120];
             int pos = snprintf(json, sizeof(json), "{\"b\":%u,\"s\":%u,\"f\":%u,\"w\":[",
                                bpm, spo2, finger);
             if (pos < 0 || pos >= (int)sizeof(json) - 16) {
@@ -517,7 +517,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
                 break;
             }
 
-            uint8_t pub_pkt[160];
+            static uint8_t pub_pkt[160];
             uint16_t pkt_len = MQTT_BuildPublishPacket(pub_pkt, MQTT_PUB_TOPIC, json, (uint16_t)pos);
             if (pkt_len > 0) {
                 ESP01_SendBytes(pub_pkt, pkt_len);
@@ -548,7 +548,7 @@ bool ESP01_InitWiFi(const char *ssid, const char *pass)
     HAL_Delay(600);
 
     ESP01_ClearRxState();
-    ESP01_SetStatus("WIFI: TIM MANG");
+    ESP01_SetStatus("WIFI: CONNECTING");
     state_tick = HAL_GetTick();
     fsm_state = ST_ESCAPE_SILENCE_1;
 
