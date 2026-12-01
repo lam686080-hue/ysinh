@@ -1,0 +1,25 @@
+# Build outputs
+Debug/
+Release/
+**/Debug/
+**/Release/
+*.o
+*.d
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+
+# Backups & lock files
+*.bak
+*.lck
+~*
+*-backups/
+_restore_backup*/
+
+# Local Wi-Fi / MQTT credentials
+app_config.h
+**/app_config.h
