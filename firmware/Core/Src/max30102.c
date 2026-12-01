@@ -1,147 +1,30 @@
 #include "max30102.h"
 
-/* ~5 us half-period -> ~90 kHz software I2C on PB6 (SCL) / PB7 (SDA) */
-static inline void I2C_Delay(void)
+static bool max30102_write_reg(uint8_t reg, uint8_t value)
 {
-    uint32_t loops = (SystemCoreClock / 1000000UL) + 4UL;
-    while (loops--) {
-        __NOP();
-    }
-}
-
-static inline void SCL_HIGH(void) { MAX30102_I2C_PORT->BSRR = MAX30102_SCL_PIN; }
-static inline void SCL_LOW(void)  { MAX30102_I2C_PORT->BRR  = MAX30102_SCL_PIN; }
-static inline void SDA_HIGH(void) { MAX30102_I2C_PORT->BSRR = MAX30102_SDA_PIN; }
-static inline void SDA_LOW(void)  { MAX30102_I2C_PORT->BRR  = MAX30102_SDA_PIN; }
-static inline uint8_t SDA_READ(void)
-{
-    return ((MAX30102_I2C_PORT->IDR & MAX30102_SDA_PIN) != 0u) ? 1u : 0u;
-}
-
-static void I2C_Start(void)
-{
-    SDA_HIGH();
-    SCL_HIGH();
-    I2C_Delay();
-    SDA_LOW();
-    I2C_Delay();
-    SCL_LOW();
-    I2C_Delay();
-}
-
-static void I2C_Stop(void)
-{
-    SDA_LOW();
-    I2C_Delay();
-    SCL_HIGH();
-    I2C_Delay();
-    SDA_HIGH();
-    I2C_Delay();
-}
-
-static bool I2C_WriteByte(uint8_t byte)
-{
-    for (uint8_t i = 0; i < 8; i++) {
-        if (byte & 0x80u) SDA_HIGH();
-        else SDA_LOW();
-        I2C_Delay();
-        SCL_HIGH();
-        I2C_Delay();
-        SCL_LOW();
-        byte <<= 1;
-        I2C_Delay();
-    }
-
-    SDA_HIGH();
-    I2C_Delay();
-    SCL_HIGH();
-    I2C_Delay();
-    bool ack = (SDA_READ() == 0u);
-    SCL_LOW();
-    I2C_Delay();
-    return ack;
-}
-
-static uint8_t I2C_ReadByte(bool ack)
-{
-    uint8_t byte = 0;
-    SDA_HIGH();
-
-    for (uint8_t i = 0; i < 8; i++) {
-        byte <<= 1;
-        I2C_Delay();
-        SCL_HIGH();
-        I2C_Delay();
-        if (SDA_READ()) byte |= 0x01u;
-        SCL_LOW();
-        I2C_Delay();
-    }
-
-    if (ack) SDA_LOW();
-    else SDA_HIGH();
-    I2C_Delay();
-    SCL_HIGH();
-    I2C_Delay();
-    SCL_LOW();
-    SDA_HIGH();
-    I2C_Delay();
-    return byte;
-}
-
-static bool max30102_write_reg(uint8_t reg, uint8_t reg_val)
-{
-    I2C_Start();
-    bool ok = I2C_WriteByte(MAX30102_SLAVE_ADDR) &&
-              I2C_WriteByte(reg) &&
-              I2C_WriteByte(reg_val);
-    I2C_Stop();
-    return ok;
+    return (HAL_I2C_Mem_Write(&hi2c1, MAX30102_I2C_ADDR, reg,
+                              I2C_MEMADD_SIZE_8BIT, &value, 1,
+                              MAX30102_I2C_TIMEOUT) == HAL_OK);
 }
 
 static uint8_t max30102_read_reg(uint8_t reg)
 {
-    I2C_Start();
-    if (!I2C_WriteByte(MAX30102_SLAVE_ADDR) || !I2C_WriteByte(reg)) {
-        I2C_Stop();
-        return 0;
-    }
-
-    I2C_Start();
-    if (!I2C_WriteByte(MAX30102_SLAVE_ADDR | 0x01u)) {
-        I2C_Stop();
-        return 0;
-    }
-
-    uint8_t reg_val = I2C_ReadByte(false);
-    I2C_Stop();
-    return reg_val;
+    uint8_t val = 0;
+    HAL_I2C_Mem_Read(&hi2c1, MAX30102_I2C_ADDR, reg,
+                     I2C_MEMADD_SIZE_8BIT, &val, 1,
+                     MAX30102_I2C_TIMEOUT);
+    return val;
 }
 
-static bool max30102_read_multi_reg(uint8_t reg, uint8_t *data, uint8_t len)
+static bool max30102_read_multi_reg(uint8_t reg, uint8_t *buf, uint16_t len)
 {
-    I2C_Start();
-    if (!I2C_WriteByte(MAX30102_SLAVE_ADDR) || !I2C_WriteByte(reg)) {
-        I2C_Stop();
-        return false;
-    }
-
-    I2C_Start();
-    if (!I2C_WriteByte(MAX30102_SLAVE_ADDR | 0x01u)) {
-        I2C_Stop();
-        return false;
-    }
-
-    for (uint8_t i = 0; i < len; i++) {
-        data[i] = I2C_ReadByte(i < (len - 1u));
-    }
-    I2C_Stop();
-    return true;
+    return (HAL_I2C_Mem_Read(&hi2c1, MAX30102_I2C_ADDR, reg,
+                             I2C_MEMADD_SIZE_8BIT, buf, len,
+                             MAX30102_I2C_TIMEOUT) == HAL_OK);
 }
 
 void max30102_init(void)
 {
-    SCL_HIGH();
-    SDA_HIGH();
     HAL_Delay(20);
 
     uint16_t timeout = 500;

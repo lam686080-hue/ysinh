@@ -13,6 +13,7 @@
 
 SPI_HandleTypeDef hspi1;
 DMA_HandleTypeDef hdma_spi1_tx;
+I2C_HandleTypeDef hi2c1;
 UART_HandleTypeDef huart1;
 
 #define SAMPLE_PERIOD_MS  40u   /* 100 Hz / 4 avg = 25 Hz */
@@ -23,6 +24,7 @@ static void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_DMA_Init(void);
 static void MX_SPI1_Init(void);
+static void MX_I2C1_Init(void);
 static void MX_USART1_UART_Init(void);
 
 int main(void)
@@ -32,6 +34,7 @@ int main(void)
     MX_GPIO_Init();
     MX_DMA_Init();
     MX_SPI1_Init();
+    MX_I2C1_Init();
     MX_USART1_UART_Init();
 
     ILI9341_Init();
@@ -39,7 +42,7 @@ int main(void)
     BandPass_Init();
     max30102_init();
     UI_UpdateFingerStatus(false);
-    UI_UpdateNetStatus("WIFI: TIM MANG");
+    UI_UpdateNetStatus("WIFI: CONNECTING");
 
     ESP01_InitWiFi(WIFI_SSID, WIFI_PASS);
     UI_UpdateNetStatus(ESP01_GetStatus());
@@ -256,6 +259,20 @@ static void MX_SPI1_Init(void)
     if (HAL_SPI_Init(&hspi1) != HAL_OK) Error_Handler();
 }
 
+static void MX_I2C1_Init(void)
+{
+    hi2c1.Instance = I2C1;
+    hi2c1.Init.ClockSpeed = 100000;
+    hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+    hi2c1.Init.OwnAddress1 = 0;
+    hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+    hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+    hi2c1.Init.OwnAddress2 = 0;
+    hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+    hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+    if (HAL_I2C_Init(&hi2c1) != HAL_OK) Error_Handler();
+}
+
 static void MX_USART1_UART_Init(void)
 {
     huart1.Instance = USART1;
@@ -286,7 +303,6 @@ static void MX_GPIO_Init(void)
 
     HAL_GPIO_WritePin(GPIOA, LED_PIN_Pin | BUZ_PIN_Pin | TFT_DC_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(GPIOA, TFT_RST_Pin | TFT_CS_Pin, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(GPIOB, MAX_SCL_Pin | MAX_SDA_Pin, GPIO_PIN_SET);
 
     io.Pin = LED_PIN_Pin | BUZ_PIN_Pin;
     io.Mode = GPIO_MODE_OUTPUT_PP;
@@ -304,12 +320,6 @@ static void MX_GPIO_Init(void)
     io.Mode = GPIO_MODE_INPUT;
     io.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(MAX_INT_GPIO_Port, &io);
-
-    io.Pin = MAX_SCL_Pin | MAX_SDA_Pin;
-    io.Mode = GPIO_MODE_OUTPUT_OD;
-    io.Pull = GPIO_PULLUP;
-    io.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOB, &io);
 }
 
 void Error_Handler(void)

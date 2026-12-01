@@ -69,10 +69,6 @@ void Error_Handler(void);
 #define TFT_CS_GPIO_Port GPIOA
 #define MAX_INT_Pin GPIO_PIN_5
 #define MAX_INT_GPIO_Port GPIOB
-#define MAX_SCL_Pin GPIO_PIN_6
-#define MAX_SCL_GPIO_Port GPIOB
-#define MAX_SDA_Pin GPIO_PIN_7
-#define MAX_SDA_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

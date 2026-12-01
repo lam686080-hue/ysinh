@@ -28,7 +28,7 @@ Embedded pulse oximeter and heart-rate monitor built on **STM32F103C8T6**, **MAX
 
 | STM32 Pin | Peripheral / Mode | Connected Module | Description |
 | :--- | :--- | :--- | :--- |
-| `PB6`, `PB7` | GPIO Open-Drain | MAX30102 `SCL`, `SDA` | 90 kHz I2C bus |
+| `PB6`, `PB7` | `I2C1_SCL`, `SDA` | MAX30102 `SCL`, `SDA` | Hardware I2C1 (100 kHz Standard Mode) |
 | `PB5` | GPIO Input Pull-Up | MAX30102 `INT` | Active-low FIFO data ready |
 | `PA5`, `PA7` | `SPI1_SCK`, `MOSI` + DMA | ILI9341 TFT | Pixel & command bus (8 Mbps) |
 | `PA2`, `PA3`, `PA4` | GPIO Output | ILI9341 `DC`, `RST`, `CS` | Display control lines |
