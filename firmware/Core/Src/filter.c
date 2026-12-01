@@ -1,16 +1,28 @@
 #include "filter.h"
+#include <math.h>
+
+typedef struct {
+    float prev_input;
+    float prev_output;
+    float alpha;
+} HighPassFilter;
+
+typedef struct {
+    float prev_output;
+    float alpha;
+} LowPassFilter;
 
 static HighPassFilter hpf_ir, hpf_red;
 static LowPassFilter  lpf_ir, lpf_red;
 
-void HPF_Init(HighPassFilter *f, float cutoff, float fs)
+static void HPF_Init(HighPassFilter *f, float cutoff, float fs)
 {
     f->prev_input = 0.0f;
     f->prev_output = 0.0f;
     f->alpha = expf(-2.0f * 3.14159265f * cutoff / fs);
 }
 
-float HPF_Update(HighPassFilter *f, float input)
+static float HPF_Update(HighPassFilter *f, float input)
 {
     float out = f->alpha * (f->prev_output + input - f->prev_input);
     f->prev_input = input;
@@ -18,13 +30,13 @@ float HPF_Update(HighPassFilter *f, float input)
     return out;
 }
 
-void LPF_Init(LowPassFilter *f, float cutoff, float fs)
+static void LPF_Init(LowPassFilter *f, float cutoff, float fs)
 {
     f->prev_output = 0.0f;
     f->alpha = 1.0f - expf(-2.0f * 3.14159265f * cutoff / fs);
 }
 
-float LPF_Update(LowPassFilter *f, float input)
+static float LPF_Update(LowPassFilter *f, float input)
 {
     float out = f->prev_output + f->alpha * (input - f->prev_output);
     f->prev_output = out;

@@ -1,10 +1,10 @@
-/* vim: set ai et ts=4 sw=4: */
 #ifndef __ILI9341_H__
 #define __ILI9341_H__
 
+#include "main.h"
 #include "fonts.h"
 #include <stdbool.h>
-#include "main.h"
+#include <stdint.h>
 
 #define ILI9341_MADCTL_MY  0x80
 #define ILI9341_MADCTL_MX  0x40
@@ -14,7 +14,6 @@
 #define ILI9341_MADCTL_BGR 0x08
 #define ILI9341_MADCTL_MH  0x04
 
-/*** Redefine if necessary ***/
 #define ILI9341_SPI_PORT hspi1
 extern SPI_HandleTypeDef ILI9341_SPI_PORT;
 
@@ -32,39 +31,16 @@ extern SPI_HandleTypeDef ILI9341_SPI_PORT;
 #define TFT_RST_LOW()  HAL_GPIO_WritePin(ILI9341_RES_GPIO_Port, ILI9341_RES_Pin, GPIO_PIN_RESET)
 #define TFT_RST_HIGH() HAL_GPIO_WritePin(ILI9341_RES_GPIO_Port, ILI9341_RES_Pin, GPIO_PIN_SET)
 
-// Landscape orientation (320x240 full screen)
-#define ILI9341_WIDTH  320
-#define ILI9341_HEIGHT 240
+/* Landscape orientation (320x240) */
+#define ILI9341_WIDTH    320
+#define ILI9341_HEIGHT   240
 #define ILI9341_ROTATION (ILI9341_MADCTL_MX | ILI9341_MADCTL_MY | ILI9341_MADCTL_MV | ILI9341_MADCTL_BGR)
 
-// rotate right
-/*
-#define ILI9341_WIDTH  320
-#define ILI9341_HEIGHT 240
-#define ILI9341_ROTATION (ILI9341_MADCTL_MX | ILI9341_MADCTL_MY | ILI9341_MADCTL_MV | ILI9341_MADCTL_BGR)
-*/
-
-// rotate left
-/*
-#define ILI9341_WIDTH  320
-#define ILI9341_HEIGHT 240
-#define ILI9341_ROTATION (ILI9341_MADCTL_MV | ILI9341_MADCTL_BGR)
-*/
-
-// upside down
-/*
-#define ILI9341_WIDTH  240
-#define ILI9341_HEIGHT 320
-#define ILI9341_ROTATION (ILI9341_MADCTL_MY | ILI9341_MADCTL_BGR)
-*/
-
-/****************************/
-
-// Color definitions
-#define	ILI9341_BLACK   0x0000
-#define	ILI9341_BLUE    0x001F
-#define	ILI9341_RED     0xF800
-#define	ILI9341_GREEN   0x07E0
+/* RGB565 color definitions */
+#define ILI9341_BLACK   0x0000
+#define ILI9341_BLUE    0x001F
+#define ILI9341_RED     0xF800
+#define ILI9341_GREEN   0x07E0
 #define ILI9341_CYAN    0x07FF
 #define ILI9341_MAGENTA 0xF81F
 #define ILI9341_YELLOW  0xFFE0
@@ -79,21 +55,15 @@ extern SPI_HandleTypeDef ILI9341_SPI_PORT;
 #define MAGENTA ILI9341_MAGENTA
 #define YELLOW  ILI9341_YELLOW
 #define WHITE   ILI9341_WHITE
-// call before initializing any SPI devices
+
 void ILI9341_Select(void);
 void ILI9341_Unselect(void);
-
 void ILI9341_Init(void);
-void ILI9341_DrawPixel(uint16_t x, uint16_t y, uint16_t color);
-void ILI9341_WriteString(uint16_t x, uint16_t y, const char* str, FontDef font, uint16_t color, uint16_t bgcolor);
-void ILI9341_FillRectangle(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
-void ILI9341_FillScreen(uint16_t color);
-void ILI9341_DrawImage(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t* data);
-void ILI9341_InvertColors(bool invert);
-
 void ILI9341_WaitDMA(void);
+void ILI9341_FillScreen(uint16_t color);
 void ILI9341_FillRectangleDMA(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
-
+void ILI9341_DrawPixel(uint16_t x, uint16_t y, uint16_t color);
 void ILI9341_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
-void ILI9341_DrawText(const char* str, uint16_t x, uint16_t y, uint16_t color, uint16_t bgcolor, FontDef font);
-#endif // __ILI9341_H__
+void ILI9341_DrawText(const char *str, uint16_t x, uint16_t y, uint16_t color, uint16_t bgcolor, FontDef font);
+
+#endif /* __ILI9341_H__ */

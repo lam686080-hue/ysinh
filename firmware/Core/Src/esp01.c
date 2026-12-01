@@ -148,6 +148,14 @@ static void ESP01_SetStatus(const char *s)
     }
 }
 
+static void ESP01_SendCmdAndAdvance(const char *cmd, mqtt_fsm_state_t next, uint32_t now)
+{
+    ESP01_ClearRxState();
+    ESP01_SendString(cmd);
+    state_tick = now;
+    fsm_state = next;
+}
+
 static uint16_t MQTT_BuildConnectPacket(uint8_t *pkt, uint16_t keepalive_sec)
 {
     char client_id[28];
@@ -213,66 +221,31 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
         break;
 
     case ST_ESCAPE_SILENCE_2:
-        if (now - state_tick >= 1100u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT\r\n");
-            state_tick = now;
-            fsm_state = ST_CMD_ATE0;
-        }
+        if (now - state_tick >= 1100u) ESP01_SendCmdAndAdvance("AT\r\n", ST_CMD_ATE0, now);
         break;
 
     case ST_CMD_ATE0:
-        if (now - state_tick >= 200u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("ATE0\r\n");
-            state_tick = now;
-            fsm_state = ST_CMD_CIPMODE0;
-        }
+        if (now - state_tick >= 200u) ESP01_SendCmdAndAdvance("ATE0\r\n", ST_CMD_CIPMODE0, now);
         break;
 
     case ST_CMD_CIPMODE0:
-        if (now - state_tick >= 220u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CIPMODE=0\r\n");
-            state_tick = now;
-            fsm_state = ST_CMD_CIPSERVER0;
-        }
+        if (now - state_tick >= 220u) ESP01_SendCmdAndAdvance("AT+CIPMODE=0\r\n", ST_CMD_CIPSERVER0, now);
         break;
 
     case ST_CMD_CIPSERVER0:
-        if (now - state_tick >= 250u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CIPSERVER=0\r\n");
-            state_tick = now;
-            fsm_state = ST_CMD_CIPCLOSE;
-        }
+        if (now - state_tick >= 250u) ESP01_SendCmdAndAdvance("AT+CIPSERVER=0\r\n", ST_CMD_CIPCLOSE, now);
         break;
 
     case ST_CMD_CIPCLOSE:
-        if (now - state_tick >= 300u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CIPCLOSE\r\n");
-            state_tick = now;
-            fsm_state = ST_CMD_CIPMUX0;
-        }
+        if (now - state_tick >= 300u) ESP01_SendCmdAndAdvance("AT+CIPCLOSE\r\n", ST_CMD_CIPMUX0, now);
         break;
 
     case ST_CMD_CIPMUX0:
-        if (now - state_tick >= 250u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CIPMUX=0\r\n");
-            state_tick = now;
-            fsm_state = ST_CMD_CWMODE1;
-        }
+        if (now - state_tick >= 250u) ESP01_SendCmdAndAdvance("AT+CIPMUX=0\r\n", ST_CMD_CWMODE1, now);
         break;
 
     case ST_CMD_CWMODE1:
-        if (now - state_tick >= 300u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CWMODE=1\r\n");
-            state_tick = now;
-            fsm_state = ST_WAIT_CWMODE1;
-        }
+        if (now - state_tick >= 300u) ESP01_SendCmdAndAdvance("AT+CWMODE=1\r\n", ST_WAIT_CWMODE1, now);
         break;
 
     case ST_WAIT_CWMODE1:
@@ -286,12 +259,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
         break;
 
     case ST_CHECK_WIFI_SEND:
-        if (now - state_tick >= 250u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CWJAP?\r\n");
-            state_tick = now;
-            fsm_state = ST_CHECK_WIFI_WAIT;
-        }
+        if (now - state_tick >= 250u) ESP01_SendCmdAndAdvance("AT+CWJAP?\r\n", ST_CHECK_WIFI_WAIT, now);
         break;
 
     case ST_CHECK_WIFI_WAIT:
@@ -334,12 +302,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
         break;
 
     case ST_TCP_CIPMODE1_SEND:
-        if (now - state_tick >= 250u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CIPMODE=1\r\n");
-            state_tick = now;
-            fsm_state = ST_TCP_CIPMODE1_WAIT;
-        }
+        if (now - state_tick >= 250u) ESP01_SendCmdAndAdvance("AT+CIPMODE=1\r\n", ST_TCP_CIPMODE1_WAIT, now);
         break;
 
     case ST_TCP_CIPMODE1_WAIT:
@@ -377,12 +340,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
         break;
 
     case ST_CIPSEND_ENTER:
-        if (now - state_tick >= 120u) {
-            ESP01_ClearRxState();
-            ESP01_SendString("AT+CIPSEND\r\n");
-            state_tick = now;
-            fsm_state = ST_CIPSEND_WAIT_GT;
-        }
+        if (now - state_tick >= 120u) ESP01_SendCmdAndAdvance("AT+CIPSEND\r\n", ST_CIPSEND_WAIT_GT, now);
         break;
 
     case ST_CIPSEND_WAIT_GT:

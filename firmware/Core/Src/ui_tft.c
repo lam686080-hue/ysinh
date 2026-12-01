@@ -30,7 +30,7 @@ void UI_InitLayout(void)
 
     ILI9341_FillRectangleDMA(165, 25, 145, 70, GREEN);
     ILI9341_FillRectangleDMA(167, 27, 141, 66, BLACK);
-    ILI9341_DrawText("SPO2", 175, 30, GREEN, BLACK, Font_7x10);
+    ILI9341_DrawText("SpO2", 175, 30, GREEN, BLACK, Font_7x10);
     ILI9341_DrawText("%", 290, 70, GREEN, BLACK, Font_7x10);
 
     ILI9341_FillRectangleDMA(WAVE_X_MIN - 2, WAVE_Y_MIN - 2,
@@ -43,20 +43,25 @@ void UI_InitLayout(void)
     UI_UpdateSpO2(0);
 }
 
-void UI_UpdateBPM(uint8_t bpm)
+static void UI_DrawMetricValue(uint16_t x, uint8_t value, uint16_t color)
 {
     char buf[8];
-    if (bpm == 0) snprintf(buf, sizeof(buf), "---");
-    else snprintf(buf, sizeof(buf), "%3u", bpm);
-    ILI9341_DrawText(buf, 30, 48, WHITE, BLACK, Font_16x26);
+    if (value == 0) {
+        snprintf(buf, sizeof(buf), "---");
+    } else {
+        snprintf(buf, sizeof(buf), "%3u", value);
+    }
+    ILI9341_DrawText(buf, x, 48, color, BLACK, Font_16x26);
+}
+
+void UI_UpdateBPM(uint8_t bpm)
+{
+    UI_DrawMetricValue(30, bpm, WHITE);
 }
 
 void UI_UpdateSpO2(uint8_t spo2)
 {
-    char buf[8];
-    if (spo2 == 0) snprintf(buf, sizeof(buf), "---");
-    else snprintf(buf, sizeof(buf), "%3u", spo2);
-    ILI9341_DrawText(buf, 185, 48, WHITE, BLACK, Font_16x26);
+    UI_DrawMetricValue(185, spo2, WHITE);
 }
 
 void UI_DrawWavePoint(int16_t ppg_offset)
