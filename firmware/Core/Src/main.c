@@ -19,7 +19,6 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 
-
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "ili9341.h"
@@ -27,13 +26,8 @@
 #include "max30102.h"
 #include "filter.h"
 #include "esp01.h"
-#include <math.h>
-
-#if defined(__has_include) && __has_include("app_config.h")
 #include "app_config.h"
-#else
-#include "app_config.example.h"
-#endif
+#include <math.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -501,6 +495,8 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOA, LED_PIN_Pin|BUZ_PIN_Pin|TFT_DC_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOA, TFT_RST_Pin|TFT_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pins : LED_PIN_Pin BUZ_PIN_Pin */

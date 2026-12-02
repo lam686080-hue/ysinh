@@ -6,14 +6,9 @@ extern "C" {
 #endif
 
 #include "stm32f1xx_hal.h"
+#include "app_config.h"
 #include <stdbool.h>
 #include <stdint.h>
-
-#if defined(__has_include) && __has_include("app_config.h")
-#include "app_config.h"
-#else
-#include "app_config.example.h"
-#endif
 
 #define MQTT_BROKER_HOST    MQTT_HOST
 #define MQTT_BROKER_PORT    1883
@@ -24,6 +19,7 @@ const char* ESP01_GetStatus(void);
 void ESP01_ProcessMQTT(uint8_t bpm, uint8_t spo2, uint8_t finger);
 bool ESP01_IsReady(void);
 void ESP01_AddWaveSample(int16_t sample);
+void ESP01_UART_RxIRQHandler(void);
 
 #ifdef __cplusplus
 }

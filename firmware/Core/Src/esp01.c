@@ -72,7 +72,7 @@ static uint8_t win4[4] = {0, 0, 0, 0};
 static char online_ascii_win[32];
 static uint8_t online_ascii_len = 0;
 
-void USART1_IRQHandler(void)
+void ESP01_UART_RxIRQHandler(void)
 {
     uint32_t sr = USART1->SR;
     uint32_t dr = USART1->DR;
