@@ -2,6 +2,7 @@
 #include "ili9341.h"
 #include "fonts.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define WAVE_X_MIN      10
@@ -10,7 +11,7 @@
 #define WAVE_Y_MIN      105
 #define WAVE_Y_MAX      230
 #define WAVE_Y_CENTER   170
-#define WAVE_STEP       3
+#define WAVE_STEP       2
 #define WAVE_GAP_WIDTH  4u
 
 static uint16_t wave_x_curr = WAVE_X_MIN;
@@ -70,6 +71,10 @@ void UI_DrawWavePoint(int16_t ppg_offset)
     if (y_new < WAVE_Y_MIN + 18) y_new = WAVE_Y_MIN + 18;
     if (y_new > WAVE_Y_MAX - 4)  y_new = WAVE_Y_MAX - 4;
 
+    if (wave_x_curr == WAVE_X_MIN) {
+        wave_y_prev = (uint16_t)y_new;
+    }
+
     uint16_t y_erase = WAVE_Y_MIN + 16;
     uint16_t h_erase = (WAVE_Y_MAX - WAVE_Y_MIN - 17);
 
@@ -86,7 +91,15 @@ void UI_DrawWavePoint(int16_t ppg_offset)
     }
 
     ILI9341_DrawLine(wave_x_curr, wave_y_prev, x1, (uint16_t)y_new, GREEN);
-    ILI9341_DrawLine(wave_x_curr, (uint16_t)(wave_y_prev - 1), x1, (uint16_t)(y_new - 1), GREEN);
+    if (abs((int)y_new - (int)wave_y_prev) > WAVE_STEP) {
+        if (x1 < WAVE_X_DRAW_MAX) {
+            ILI9341_DrawLine((uint16_t)(wave_x_curr + 1), wave_y_prev, (uint16_t)(x1 + 1), (uint16_t)y_new, GREEN);
+        } else {
+            ILI9341_DrawLine((uint16_t)(wave_x_curr - 1), wave_y_prev, (uint16_t)(x1 - 1), (uint16_t)y_new, GREEN);
+        }
+    } else {
+        ILI9341_DrawLine(wave_x_curr, (uint16_t)(wave_y_prev - 1), x1, (uint16_t)(y_new - 1), GREEN);
+    }
 
     wave_y_prev = (uint16_t)y_new;
     wave_x_curr = (x1 >= WAVE_X_DRAW_MAX) ? WAVE_X_MIN : x1;
@@ -97,12 +110,16 @@ void UI_UpdateFingerStatus(bool finger)
     if (finger == last_finger_state) return;
     last_finger_state = finger;
 
+    uint16_t y_erase = WAVE_Y_MIN + 16;
+    uint16_t h_erase = (WAVE_Y_MAX - WAVE_Y_MIN - 17);
+    ILI9341_FillRectangleDMA(WAVE_X_MIN, y_erase, (WAVE_X_MAX - WAVE_X_MIN), h_erase, BLACK);
+    wave_x_curr = WAVE_X_MIN;
+    wave_y_prev = WAVE_Y_CENTER;
+
     if (!finger) {
         UI_UpdateBPM(0);
         UI_UpdateSpO2(0);
         ILI9341_DrawText("PLACE FINGER ON SENSOR", 75, WAVE_Y_CENTER - 5, YELLOW, BLACK, Font_7x10);
-    } else {
-        ILI9341_FillRectangleDMA(65, WAVE_Y_CENTER - 8, 190, 16, BLACK);
     }
 }
 
