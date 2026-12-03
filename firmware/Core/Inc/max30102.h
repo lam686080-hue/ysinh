@@ -1,14 +1,14 @@
-#ifndef _MAX30102_H__
-#define _MAX30102_H__
+#ifndef MAX30102_H
+#define MAX30102_H
 
-#include "stm32f1xx_hal.h"
+#include "main.h"
 #include <stdint.h>
 #include <stdbool.h>
 
 extern I2C_HandleTypeDef hi2c1;
 
-#define MAX30102_INT_PORT       GPIOB
-#define MAX30102_INT_PIN        GPIO_PIN_5
+#define MAX30102_INT_PORT       MAX_INT_GPIO_Port
+#define MAX30102_INT_PIN        MAX_INT_Pin
 #define MAX30102_I2C_ADDR       (0x57U << 1) /* 7-bit 0x57 -> 8-bit 0xAE */
 #define MAX30102_I2C_TIMEOUT    100U
 #define MAX30102_ID             0x15U
@@ -78,7 +78,7 @@ void max30102_spo2_set_adc_range(max30102_spo2_adc_rge_e adc_range);
 void max30102_spo2_set_sample_rate(max30102_sr_e sample_rate);
 void max30102_spo2_set_adc_resolution(max30102_led_pw_e led_pw);
 void max30102_read_spo2(uint32_t *red, uint32_t *ir);
-uint8_t max30102_is_data_ready(void);
+bool max30102_is_data_ready(void);
 uint8_t max30102_available_samples(void);
 
-#endif /* _MAX30102_H__ */
+#endif /* MAX30102_H */

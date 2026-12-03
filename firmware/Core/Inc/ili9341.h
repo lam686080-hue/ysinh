@@ -1,5 +1,5 @@
-#ifndef __ILI9341_H__
-#define __ILI9341_H__
+#ifndef ILI9341_H
+#define ILI9341_H
 
 #include "main.h"
 #include "fonts.h"
@@ -17,19 +17,12 @@
 #define ILI9341_SPI_PORT hspi1
 extern SPI_HandleTypeDef ILI9341_SPI_PORT;
 
-#define ILI9341_RES_Pin       GPIO_PIN_3
-#define ILI9341_RES_GPIO_Port GPIOA
-#define ILI9341_CS_Pin        GPIO_PIN_4
-#define ILI9341_CS_GPIO_Port  GPIOA
-#define ILI9341_DC_Pin        GPIO_PIN_2
-#define ILI9341_DC_GPIO_Port  GPIOA
-
-#define TFT_CS_LOW()   HAL_GPIO_WritePin(ILI9341_CS_GPIO_Port, ILI9341_CS_Pin, GPIO_PIN_RESET)
-#define TFT_CS_HIGH()  HAL_GPIO_WritePin(ILI9341_CS_GPIO_Port, ILI9341_CS_Pin, GPIO_PIN_SET)
-#define TFT_DC_DATA()  HAL_GPIO_WritePin(ILI9341_DC_GPIO_Port, ILI9341_DC_Pin, GPIO_PIN_SET)
-#define TFT_DC_CMD()   HAL_GPIO_WritePin(ILI9341_DC_GPIO_Port, ILI9341_DC_Pin, GPIO_PIN_RESET)
-#define TFT_RST_LOW()  HAL_GPIO_WritePin(ILI9341_RES_GPIO_Port, ILI9341_RES_Pin, GPIO_PIN_RESET)
-#define TFT_RST_HIGH() HAL_GPIO_WritePin(ILI9341_RES_GPIO_Port, ILI9341_RES_Pin, GPIO_PIN_SET)
+#define TFT_CS_LOW()   HAL_GPIO_WritePin(TFT_CS_GPIO_Port, TFT_CS_Pin, GPIO_PIN_RESET)
+#define TFT_CS_HIGH()  HAL_GPIO_WritePin(TFT_CS_GPIO_Port, TFT_CS_Pin, GPIO_PIN_SET)
+#define TFT_DC_DATA()  HAL_GPIO_WritePin(TFT_DC_GPIO_Port, TFT_DC_Pin, GPIO_PIN_SET)
+#define TFT_DC_CMD()   HAL_GPIO_WritePin(TFT_DC_GPIO_Port, TFT_DC_Pin, GPIO_PIN_RESET)
+#define TFT_RST_LOW()  HAL_GPIO_WritePin(TFT_RST_GPIO_Port, TFT_RST_Pin, GPIO_PIN_RESET)
+#define TFT_RST_HIGH() HAL_GPIO_WritePin(TFT_RST_GPIO_Port, TFT_RST_Pin, GPIO_PIN_SET)
 
 /* Landscape orientation (320x240) */
 #define ILI9341_WIDTH    320
@@ -45,7 +38,7 @@ extern SPI_HandleTypeDef ILI9341_SPI_PORT;
 #define ILI9341_MAGENTA 0xF81F
 #define ILI9341_YELLOW  0xFFE0
 #define ILI9341_WHITE   0xFFFF
-#define ILI9341_COLOR565(r, g, b) (((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3))
+#define ILI9341_COLOR565(r, g, b) ((uint16_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | (((b) & 0xF8u) >> 3)))
 
 #define BLACK   ILI9341_BLACK
 #define BLUE    ILI9341_BLUE
@@ -66,4 +59,4 @@ void ILI9341_DrawPixel(uint16_t x, uint16_t y, uint16_t color);
 void ILI9341_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
 void ILI9341_DrawText(const char *str, uint16_t x, uint16_t y, uint16_t color, uint16_t bgcolor, FontDef font);
 
-#endif /* __ILI9341_H__ */
+#endif /* ILI9341_H */

@@ -1,5 +1,5 @@
-#ifndef __ESP01_H
-#define __ESP01_H
+#ifndef ESP01_H
+#define ESP01_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,8 +15,8 @@ extern "C" {
 #define MQTT_PUB_TOPIC      MQTT_TOPIC
 
 bool ESP01_InitWiFi(const char *ssid, const char *pass);
-const char* ESP01_GetStatus(void);
-void ESP01_ProcessMQTT(uint8_t bpm, uint8_t spo2, uint8_t finger);
+const char *ESP01_GetStatus(void);
+void ESP01_ProcessMQTT(uint8_t bpm, uint8_t spo2, bool finger);
 bool ESP01_IsReady(void);
 void ESP01_AddWaveSample(int16_t sample);
 void ESP01_UART_RxIRQHandler(void);
@@ -25,4 +25,4 @@ void ESP01_UART_RxIRQHandler(void);
 }
 #endif
 
-#endif /* __ESP01_H */
+#endif /* ESP01_H */

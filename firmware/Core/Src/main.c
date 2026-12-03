@@ -55,7 +55,8 @@ DMA_HandleTypeDef hdma_spi1_tx;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-
+static float plot_peak = 80.0f;
+static float plot_smooth = 0.0f;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -82,7 +83,24 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  uint32_t raw_ir = 0, raw_red = 0;
+  float dc_ir = 0.0f, dc_red = 0.0f;
+  float ir_prev2 = 0.0f, ir_prev1 = 0.0f;
+  float ir_max = -1e6f, ir_min = 1e6f;
+  float red_max = -1e6f, red_min = 1e6f;
+  float peak_amp_avg = 50.0f;
+  float bpm_smooth = 0.0f, spo2_smooth = 0.0f;
 
+  uint16_t beat_intervals[BEAT_BUF_SIZE] = {0};
+  uint8_t beat_idx = 0, beat_cnt = 0;
+  uint8_t display_bpm = 0, display_spo2 = 0;
+  uint8_t prev_ui_bpm = 255, prev_ui_spo2 = 255;
+
+  uint32_t sample_tick_ms = 0, last_peak_ms = 0, min_rr_ms = 350u;
+  uint32_t last_fifo_poll = 0, last_ui_tick = 0, last_beat_wall = 0, beat_led_tick = 0;
+  bool finger_detected = false;
+  bool peak_armed = false;
+  bool heart_icon_on = false;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -98,7 +116,7 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
-  HAL_NVIC_SetPriority(SysTick_IRQn, 1, 0);
+
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
@@ -117,23 +135,6 @@ int main(void)
 
   ESP01_InitWiFi(WIFI_SSID, WIFI_PASS);
   UI_UpdateNetStatus(ESP01_GetStatus());
-
-  uint32_t raw_ir = 0, raw_red = 0;
-  float dc_ir = 0.0f, dc_red = 0.0f;
-  float ir_prev2 = 0.0f, ir_prev1 = 0.0f;
-  float ir_max = -1e6f, ir_min = 1e6f;
-  float red_max = -1e6f, red_min = 1e6f;
-  float peak_amp_avg = 50.0f;
-  float bpm_smooth = 0.0f, spo2_smooth = 0.0f;
-
-  uint16_t beat_intervals[BEAT_BUF_SIZE] = {0};
-  uint8_t beat_idx = 0, beat_cnt = 0, peak_armed = 0;
-  uint8_t display_bpm = 0, display_spo2 = 0, finger_detected = 0;
-  uint8_t prev_ui_bpm = 255, prev_ui_spo2 = 255;
-
-  uint32_t sample_tick_ms = 0, last_peak_ms = 0, min_rr_ms = 350u;
-  uint32_t last_fifo_poll = 0, last_ui_tick = 0, last_beat_wall = 0, beat_led_tick = 0;
-  bool heart_icon_on = false;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -164,16 +165,16 @@ int main(void)
         sample_tick_ms += SAMPLE_PERIOD_MS;
 
         if (dc_ir > 40000.0f && dc_ir < 250000.0f) {
-          finger_detected = 1;
+          finger_detected = true;
           if (ir_filt > ir_max)   ir_max = ir_filt;
           if (ir_filt < ir_min)   ir_min = ir_filt;
           if (red_filt > red_max) red_max = red_filt;
           if (red_filt < red_min) red_min = red_filt;
         } else {
-          finger_detected = 0;
+          finger_detected = false;
           display_bpm = 0;
           display_spo2 = 0;
-          peak_armed = 0;
+          peak_armed = false;
           beat_cnt = 0;
           beat_idx = 0;
           min_rr_ms = 350u;
@@ -205,7 +206,7 @@ int main(void)
           bool valid_beat = false;
 
           if (!peak_armed) {
-            peak_armed = 1;
+            peak_armed = true;
             last_peak_ms = sample_tick_ms;
             last_beat_wall = HAL_GetTick();
             valid_beat = true;
@@ -220,7 +221,7 @@ int main(void)
 
               uint32_t sum_dt = 0;
               for (uint8_t i = 0; i < beat_cnt; i++) sum_dt += beat_intervals[i];
-              float bpm = 60000.0f / (float)(sum_dt / beat_cnt);
+              float bpm = 60000.0f / ((float)sum_dt / (float)beat_cnt);
               if (bpm >= 40.0f && bpm <= 160.0f && beat_cnt >= 3u) {
                 bpm_smooth = (bpm_smooth < 1.0f) ? bpm : (0.8f * bpm_smooth + 0.2f * bpm);
                 display_bpm = (uint8_t)(bpm_smooth + 0.5f);
@@ -254,10 +255,8 @@ int main(void)
         ir_prev2 = ir_prev1;
         ir_prev1 = ir_filt;
 
-        UI_UpdateFingerStatus(finger_detected != 0);
+        UI_UpdateFingerStatus(finger_detected);
 
-        static float plot_peak = 80.0f;
-        static float plot_smooth = 0.0f;
         int16_t ppg_plot = 0;
 
         if (finger_detected) {
@@ -290,9 +289,18 @@ int main(void)
     }
     if (finger_detected && peak_armed && (HAL_GetTick() - last_beat_wall > 3500u)) {
       display_bpm = 0;
+      display_spo2 = 0;
       bpm_smooth = 0.0f;
+      spo2_smooth = 0.0f;
       beat_cnt = 0;
-      peak_armed = 0;
+      beat_idx = 0;
+      peak_armed = false;
+      ir_max = red_max = -1e6f;
+      ir_min = red_min = 1e6f;
+      prev_ui_bpm = 0;
+      prev_ui_spo2 = 0;
+      UI_UpdateBPM(0);
+      UI_UpdateSpO2(0);
     }
     if (HAL_GetTick() - last_ui_tick >= 250u) {
       last_ui_tick = HAL_GetTick();

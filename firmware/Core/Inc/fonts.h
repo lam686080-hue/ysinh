@@ -1,5 +1,5 @@
-#ifndef __FONTS_H__
-#define __FONTS_H__
+#ifndef FONTS_H
+#define FONTS_H
 
 #include <stdint.h>
 
@@ -13,4 +13,4 @@ extern FontDef Font_7x10;
 extern FontDef Font_11x18;
 extern FontDef Font_16x26;
 
-#endif /* __FONTS_H__ */
+#endif /* FONTS_H */

@@ -75,14 +75,15 @@ static uint8_t online_ascii_len = 0;
 void ESP01_UART_RxIRQHandler(void)
 {
     uint32_t sr = USART1->SR;
-    uint32_t dr = USART1->DR;
 
     if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
-        uint8_t b = (uint8_t)(dr & 0xFFu);
-        uint16_t next_head = (uint16_t)((rx_head + 1u) % RING_BUF_SIZE);
-        if (next_head != rx_tail) {
-            ring_buf[rx_head] = b;
-            rx_head = next_head;
+        uint8_t b = (uint8_t)(USART1->DR & 0xFFu);
+        if (sr & USART_SR_RXNE) {
+            uint16_t next_head = (uint16_t)((rx_head + 1u) % RING_BUF_SIZE);
+            if (next_head != rx_tail) {
+                ring_buf[rx_head] = b;
+                rx_head = next_head;
+            }
         }
     }
 }
@@ -91,6 +92,7 @@ static void ESP01_SendByte(uint8_t b)
 {
     uint32_t t = 10000u;
     while (!(USART1->SR & USART_SR_TXE) && --t);
+    if (t == 0u) return;
     USART1->DR = b;
 }
 
@@ -159,7 +161,7 @@ static void ESP01_SendCmdAndAdvance(const char *cmd, mqtt_fsm_state_t next, uint
 static uint16_t MQTT_BuildConnectPacket(uint8_t *pkt, uint16_t keepalive_sec)
 {
     char client_id[28];
-    uint32_t id_num = (*(volatile uint32_t *)0x1FFFF7E8UL) & 0xFFFFUL;
+    uint32_t id_num = HAL_GetUIDw0() & 0xFFFFUL;
     snprintf(client_id, sizeof(client_id), "stm32_ppg_%04lX", (unsigned long)id_num);
     uint16_t cid_len = (uint16_t)strlen(client_id);
 
@@ -204,7 +206,7 @@ static uint16_t MQTT_BuildPublishPacket(uint8_t *pkt, const char *topic,
     return (uint16_t)(idx + payload_len);
 }
 
-static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bool allow_publish)
+static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, bool finger, bool allow_publish)
 {
     uint32_t now = HAL_GetTick();
 
@@ -457,7 +459,7 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, uint8_t finger, bo
 
             static char json[120];
             int pos = snprintf(json, sizeof(json), "{\"b\":%u,\"s\":%u,\"f\":%u,\"w\":[",
-                               bpm, spo2, finger);
+                               bpm, spo2, finger ? 1u : 0u);
             if (pos < 0 || pos >= (int)sizeof(json) - 16) {
                 break;
             }
@@ -512,13 +514,13 @@ bool ESP01_InitWiFi(const char *ssid, const char *pass)
 
     uint32_t t_boot = HAL_GetTick();
     while ((fsm_state != ST_MQTT_ONLINE) && (HAL_GetTick() - t_boot < 8500u)) {
-        ESP01_StepStateMachine(0, 0, 0, false);
+        ESP01_StepStateMachine(0, 0, false, false);
         HAL_Delay(10);
     }
     return (fsm_state == ST_MQTT_ONLINE);
 }
 
-void ESP01_ProcessMQTT(uint8_t bpm, uint8_t spo2, uint8_t finger)
+void ESP01_ProcessMQTT(uint8_t bpm, uint8_t spo2, bool finger)
 {
     if (fsm_state == ST_UNINIT) return;
     ESP01_StepStateMachine(bpm, spo2, finger, true);

@@ -381,7 +381,7 @@ function handleMqttBytes(chunk) {
       remLen += (b & 0x7F) * mul;
       if ((b & 0x80) === 0) { ok = true; break; }
       mul *= 128;
-      if (mul > 2097152) return;
+      if (mul > 2097152) { rxBuf = new Uint8Array(0); return; }
     }
     if (!ok || idx + remLen > merged.length) break;
 
@@ -622,7 +622,9 @@ function onDataMessage(raw) {
     } else if (typeof o.w === 'number') {
       waveQueue.push(o.w);
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn(e);
+  }
 }
 
 document.getElementById('btnReconnect').onclick = () => {

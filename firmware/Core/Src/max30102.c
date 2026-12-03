@@ -109,9 +109,9 @@ void max30102_read_spo2(uint32_t *red, uint32_t *ir)
     (void)max30102_read_reg(REG_INT_STATUS_1);
 }
 
-uint8_t max30102_is_data_ready(void)
+bool max30102_is_data_ready(void)
 {
-    return (HAL_GPIO_ReadPin(MAX30102_INT_PORT, MAX30102_INT_PIN) == GPIO_PIN_RESET) ? 1u : 0u;
+    return (HAL_GPIO_ReadPin(MAX30102_INT_PORT, MAX30102_INT_PIN) == GPIO_PIN_RESET);
 }
 
 uint8_t max30102_available_samples(void)

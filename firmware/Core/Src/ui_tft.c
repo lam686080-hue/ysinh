@@ -16,11 +16,16 @@
 
 static uint16_t wave_x_curr = WAVE_X_MIN;
 static uint16_t wave_y_prev = WAVE_Y_CENTER;
-static bool last_finger_state = true;
+static int8_t last_finger_state = -1;
 static char last_net_status[24] = "";
 
 void UI_InitLayout(void)
 {
+    wave_x_curr = WAVE_X_MIN;
+    wave_y_prev = WAVE_Y_CENTER;
+    last_finger_state = -1;
+    last_net_status[0] = '\0';
+
     ILI9341_FillScreen(BLACK);
     ILI9341_DrawText("PATIENT MONITOR - MAX30102", 20, 5, CYAN, BLACK, Font_7x10);
 
@@ -107,8 +112,9 @@ void UI_DrawWavePoint(int16_t ppg_offset)
 
 void UI_UpdateFingerStatus(bool finger)
 {
-    if (finger == last_finger_state) return;
-    last_finger_state = finger;
+    int8_t state = finger ? 1 : 0;
+    if (state == last_finger_state) return;
+    last_finger_state = state;
 
     uint16_t y_erase = WAVE_Y_MIN + 16;
     uint16_t h_erase = (WAVE_Y_MAX - WAVE_Y_MIN - 17);

@@ -116,10 +116,10 @@ void ILI9341_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16
 
 void ILI9341_FillRectangleDMA(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color)
 {
+    if (w == 0 || h == 0) return;
     if ((x >= ILI9341_WIDTH) || (y >= ILI9341_HEIGHT)) return;
     if ((x + w - 1) >= ILI9341_WIDTH) w = ILI9341_WIDTH - x;
     if ((y + h - 1) >= ILI9341_HEIGHT) h = ILI9341_HEIGHT - y;
-    if (w == 0 || h == 0) return;
 
     ILI9341_WaitDMA();
     ILI9341_Select();
@@ -356,7 +356,8 @@ void ILI9341_Init(void)
 
 static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uint16_t color, uint16_t bgcolor)
 {
-    if (ch < 32 || ch > 126) {
+    uint8_t uc = (uint8_t)ch;
+    if (uc < 32u || uc > 126u) {
         return;
     }
 
@@ -370,7 +371,7 @@ static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uin
     uint32_t pixel_idx = 0;
 
     for (uint32_t i = 0; i < font.height; i++) {
-        uint32_t b = font.data[(ch - 32) * font.height + i];
+        uint32_t b = font.data[(uc - 32u) * font.height + i];
         for (uint32_t j = 0; j < font.width; j++) {
             if ((b << j) & 0x8000u) {
                 dma_buf[pixel_idx++] = c_msb;
