@@ -23,3 +23,7 @@ _restore_backup*/
 # Local Wi-Fi / MQTT credentials
 app_config.h
 **/app_config.h
+.settings/
+**/.settings/
+*.launch
+*.kicad_prl
