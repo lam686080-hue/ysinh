@@ -7,30 +7,9 @@
 static volatile bool is_dma_busy = false;
 static uint8_t dma_buf[DMA_BUFFER_SIZE];
 
-static void ILI9341_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
-static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uint16_t color, uint16_t bgcolor);
-
-void ILI9341_Select(void)
-{
-    TFT_CS_LOW();
-}
-
-void ILI9341_Unselect(void)
-{
-    TFT_CS_HIGH();
-}
-
-void ILI9341_WaitDMA(void)
-{
-    uint32_t t0 = HAL_GetTick();
-    while (is_dma_busy) {
-        if (HAL_GetTick() - t0 >= 50u) {
-            HAL_SPI_Abort(&ILI9341_SPI_PORT);
-            is_dma_busy = false;
-            break;
-        }
-    }
-}
+/* -------------------------------------------------------------------------- */
+/* Static helpers                                                             */
+/* -------------------------------------------------------------------------- */
 
 static inline void SPI1_SendByteFast(uint8_t b)
 {
@@ -85,93 +64,6 @@ static inline void ILI9341_DrawPixelFastUnlocked(uint16_t x, uint16_t y, uint8_t
     SPI1_WaitIdleFast();
 }
 
-void ILI9341_DrawPixel(uint16_t x, uint16_t y, uint16_t color)
-{
-    if ((x >= ILI9341_WIDTH) || (y >= ILI9341_HEIGHT)) return;
-    ILI9341_WaitDMA();
-    ILI9341_Select();
-    ILI9341_DrawPixelFastUnlocked(x, y, (uint8_t)(color >> 8), (uint8_t)(color & 0xFF));
-    ILI9341_Unselect();
-}
-
-void ILI9341_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color)
-{
-    int16_t dx = abs((int)x1 - (int)x0), sx = x0 < x1 ? 1 : -1;
-    int16_t dy = -abs((int)y1 - (int)y0), sy = y0 < y1 ? 1 : -1;
-    int16_t err = dx + dy, e2;
-    uint8_t c_hi = (uint8_t)(color >> 8);
-    uint8_t c_lo = (uint8_t)(color & 0xFF);
-
-    ILI9341_WaitDMA();
-    ILI9341_Select();
-    while (1) {
-        ILI9341_DrawPixelFastUnlocked(x0, y0, c_hi, c_lo);
-        if (x0 == x1 && y0 == y1) break;
-        e2 = 2 * err;
-        if (e2 >= dy) { err += dy; x0 = (uint16_t)((int)x0 + sx); }
-        if (e2 <= dx) { err += dx; y0 = (uint16_t)((int)y0 + sy); }
-    }
-    ILI9341_Unselect();
-}
-
-void ILI9341_FillRectangleDMA(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color)
-{
-    if (w == 0 || h == 0) return;
-    if ((x >= ILI9341_WIDTH) || (y >= ILI9341_HEIGHT)) return;
-    if ((x + w - 1) >= ILI9341_WIDTH) w = ILI9341_WIDTH - x;
-    if ((y + h - 1) >= ILI9341_HEIGHT) h = ILI9341_HEIGHT - y;
-
-    ILI9341_WaitDMA();
-    ILI9341_Select();
-    ILI9341_SetAddressWindow(x, y, x + w - 1, y + h - 1);
-
-    uint32_t total_pixels = (uint32_t)w * h;
-    uint8_t msb = (uint8_t)(color >> 8);
-    uint8_t lsb = (uint8_t)(color & 0xFF);
-
-    /* Pre-fill DMA staging buffer with target RGB565 color */
-    uint32_t fill_bytes = (total_pixels * 2u < DMA_BUFFER_SIZE) ? (total_pixels * 2u) : DMA_BUFFER_SIZE;
-    for (uint32_t i = 0; i < fill_bytes; i += 2) {
-        dma_buf[i]     = msb;
-        dma_buf[i + 1] = lsb;
-    }
-
-    TFT_DC_DATA();
-
-    /* Stream pixel chunks over SPI1 DMA */
-    while (total_pixels > 0) {
-        uint32_t pixels_to_send = total_pixels;
-        if (pixels_to_send > (DMA_BUFFER_SIZE / 2)) {
-            pixels_to_send = DMA_BUFFER_SIZE / 2;
-        }
-
-        ILI9341_WaitDMA();
-        is_dma_busy = true;
-
-        if (HAL_SPI_Transmit_DMA(&ILI9341_SPI_PORT, dma_buf, (uint16_t)(pixels_to_send * 2u)) != HAL_OK) {
-            is_dma_busy = false;
-            HAL_SPI_Transmit(&ILI9341_SPI_PORT, dma_buf, (uint16_t)(pixels_to_send * 2u), 100);
-        }
-
-        total_pixels -= pixels_to_send;
-    }
-
-    ILI9341_WaitDMA();
-    ILI9341_Unselect();
-}
-
-void ILI9341_FillScreen(uint16_t color)
-{
-    ILI9341_FillRectangleDMA(0, 0, ILI9341_WIDTH, ILI9341_HEIGHT, color);
-}
-
-void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
-{
-    if (hspi->Instance == SPI1) {
-        is_dma_busy = false;
-    }
-}
-
 static void ILI9341_Reset(void)
 {
     ILI9341_Unselect(); /* Keep CS high during hardware reset pulse */
@@ -212,6 +104,72 @@ static void ILI9341_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint
     }
 
     ILI9341_WriteCommand(0x2C); /* Memory write (RAMWR) */
+}
+
+static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uint16_t color, uint16_t bgcolor)
+{
+    uint8_t uc = (uint8_t)ch;
+    if (uc < 32u || uc > 126u) {
+        return;
+    }
+
+    uint16_t total_pixels = (uint16_t)(font.width * font.height);
+    if ((uint32_t)total_pixels * 2u > DMA_BUFFER_SIZE) return;
+
+    ILI9341_SetAddressWindow(x, y, (uint16_t)(x + font.width - 1), (uint16_t)(y + font.height - 1));
+
+    uint8_t c_msb = (uint8_t)(color >> 8), c_lsb = (uint8_t)(color & 0xFF);
+    uint8_t bg_msb = (uint8_t)(bgcolor >> 8), bg_lsb = (uint8_t)(bgcolor & 0xFF);
+    uint32_t pixel_idx = 0;
+
+    for (uint32_t i = 0; i < font.height; i++) {
+        uint32_t b = font.data[(uc - 32u) * font.height + i];
+        for (uint32_t j = 0; j < font.width; j++) {
+            if ((b << j) & 0x8000u) {
+                dma_buf[pixel_idx++] = c_msb;
+                dma_buf[pixel_idx++] = c_lsb;
+            } else {
+                dma_buf[pixel_idx++] = bg_msb;
+                dma_buf[pixel_idx++] = bg_lsb;
+            }
+        }
+    }
+
+    TFT_DC_DATA();
+    HAL_SPI_Transmit(&ILI9341_SPI_PORT, dma_buf, (uint16_t)pixel_idx, 100);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Public APIs & HAL callbacks                                                */
+/* -------------------------------------------------------------------------- */
+
+void ILI9341_Select(void)
+{
+    TFT_CS_LOW();
+}
+
+void ILI9341_Unselect(void)
+{
+    TFT_CS_HIGH();
+}
+
+void ILI9341_WaitDMA(void)
+{
+    uint32_t t0 = HAL_GetTick();
+    while (is_dma_busy) {
+        if (HAL_GetTick() - t0 >= 50u) {
+            HAL_SPI_Abort(&ILI9341_SPI_PORT);
+            is_dma_busy = false;
+            break;
+        }
+    }
+}
+
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
+{
+    if (hspi->Instance == SPI1) {
+        is_dma_busy = false;
+    }
 }
 
 void ILI9341_Init(void)
@@ -354,37 +312,84 @@ void ILI9341_Init(void)
     ILI9341_Unselect();
 }
 
-static void ILI9341_WriteChar(uint16_t x, uint16_t y, char ch, FontDef font, uint16_t color, uint16_t bgcolor)
+void ILI9341_FillRectangleDMA(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color)
 {
-    uint8_t uc = (uint8_t)ch;
-    if (uc < 32u || uc > 126u) {
-        return;
-    }
+    if (w == 0 || h == 0) return;
+    if ((x >= ILI9341_WIDTH) || (y >= ILI9341_HEIGHT)) return;
+    if ((x + w - 1) >= ILI9341_WIDTH) w = ILI9341_WIDTH - x;
+    if ((y + h - 1) >= ILI9341_HEIGHT) h = ILI9341_HEIGHT - y;
 
-    uint16_t total_pixels = (uint16_t)(font.width * font.height);
-    if ((uint32_t)total_pixels * 2u > DMA_BUFFER_SIZE) return;
+    ILI9341_WaitDMA();
+    ILI9341_Select();
+    ILI9341_SetAddressWindow(x, y, x + w - 1, y + h - 1);
 
-    ILI9341_SetAddressWindow(x, y, (uint16_t)(x + font.width - 1), (uint16_t)(y + font.height - 1));
+    uint32_t total_pixels = (uint32_t)w * h;
+    uint8_t msb = (uint8_t)(color >> 8);
+    uint8_t lsb = (uint8_t)(color & 0xFF);
 
-    uint8_t c_msb = (uint8_t)(color >> 8), c_lsb = (uint8_t)(color & 0xFF);
-    uint8_t bg_msb = (uint8_t)(bgcolor >> 8), bg_lsb = (uint8_t)(bgcolor & 0xFF);
-    uint32_t pixel_idx = 0;
-
-    for (uint32_t i = 0; i < font.height; i++) {
-        uint32_t b = font.data[(uc - 32u) * font.height + i];
-        for (uint32_t j = 0; j < font.width; j++) {
-            if ((b << j) & 0x8000u) {
-                dma_buf[pixel_idx++] = c_msb;
-                dma_buf[pixel_idx++] = c_lsb;
-            } else {
-                dma_buf[pixel_idx++] = bg_msb;
-                dma_buf[pixel_idx++] = bg_lsb;
-            }
-        }
+    /* Pre-fill DMA staging buffer with target RGB565 color */
+    uint32_t fill_bytes = (total_pixels * 2u < DMA_BUFFER_SIZE) ? (total_pixels * 2u) : DMA_BUFFER_SIZE;
+    for (uint32_t i = 0; i < fill_bytes; i += 2) {
+        dma_buf[i]     = msb;
+        dma_buf[i + 1] = lsb;
     }
 
     TFT_DC_DATA();
-    HAL_SPI_Transmit(&ILI9341_SPI_PORT, dma_buf, (uint16_t)pixel_idx, 100);
+
+    /* Stream pixel chunks over SPI1 DMA */
+    while (total_pixels > 0) {
+        uint32_t pixels_to_send = total_pixels;
+        if (pixels_to_send > (DMA_BUFFER_SIZE / 2)) {
+            pixels_to_send = DMA_BUFFER_SIZE / 2;
+        }
+
+        ILI9341_WaitDMA();
+        is_dma_busy = true;
+
+        if (HAL_SPI_Transmit_DMA(&ILI9341_SPI_PORT, dma_buf, (uint16_t)(pixels_to_send * 2u)) != HAL_OK) {
+            is_dma_busy = false;
+            HAL_SPI_Transmit(&ILI9341_SPI_PORT, dma_buf, (uint16_t)(pixels_to_send * 2u), 100);
+        }
+
+        total_pixels -= pixels_to_send;
+    }
+
+    ILI9341_WaitDMA();
+    ILI9341_Unselect();
+}
+
+void ILI9341_FillScreen(uint16_t color)
+{
+    ILI9341_FillRectangleDMA(0, 0, ILI9341_WIDTH, ILI9341_HEIGHT, color);
+}
+
+void ILI9341_DrawPixel(uint16_t x, uint16_t y, uint16_t color)
+{
+    if ((x >= ILI9341_WIDTH) || (y >= ILI9341_HEIGHT)) return;
+    ILI9341_WaitDMA();
+    ILI9341_Select();
+    ILI9341_DrawPixelFastUnlocked(x, y, (uint8_t)(color >> 8), (uint8_t)(color & 0xFF));
+    ILI9341_Unselect();
+}
+
+void ILI9341_DrawLine(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color)
+{
+    int16_t dx = abs((int)x1 - (int)x0), sx = x0 < x1 ? 1 : -1;
+    int16_t dy = -abs((int)y1 - (int)y0), sy = y0 < y1 ? 1 : -1;
+    int16_t err = dx + dy, e2;
+    uint8_t c_hi = (uint8_t)(color >> 8);
+    uint8_t c_lo = (uint8_t)(color & 0xFF);
+
+    ILI9341_WaitDMA();
+    ILI9341_Select();
+    while (1) {
+        ILI9341_DrawPixelFastUnlocked(x0, y0, c_hi, c_lo);
+        if (x0 == x1 && y0 == y1) break;
+        e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 = (uint16_t)((int)x0 + sx); }
+        if (e2 <= dx) { err += dx; y0 = (uint16_t)((int)y0 + sy); }
+    }
+    ILI9341_Unselect();
 }
 
 void ILI9341_DrawText(const char *str, uint16_t x, uint16_t y, uint16_t color, uint16_t bgcolor, FontDef font)

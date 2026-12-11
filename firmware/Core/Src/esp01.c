@@ -2,36 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
-extern UART_HandleTypeDef huart1;
-
-#define RING_BUF_SIZE 1024
-static volatile uint8_t ring_buf[RING_BUF_SIZE];
-static volatile uint16_t rx_head = 0;
-static volatile uint16_t rx_tail = 0;
-
-static char wifi_ssid[36] = WIFI_SSID;
-static char wifi_pass[36] = WIFI_PASS;
-static char status_str[24] = "WIFI: CONNECTING";
-
+#define RING_BUF_SIZE   1024
 #define WAVE_BATCH_SIZE 32
-static volatile int16_t wave_batch[WAVE_BATCH_SIZE];
-static volatile uint8_t wave_wr = 0;
-static volatile uint8_t wave_rd = 0;
-static int16_t last_wave_sample = 0;
-static bool has_new_sample = false;
-
-void ESP01_AddWaveSample(int16_t sample)
-{
-    uint8_t wr = wave_wr;
-    uint8_t next_wr = (uint8_t)((wr + 1u) % WAVE_BATCH_SIZE);
-    if (next_wr == wave_rd) {
-        wave_rd = (uint8_t)((wave_rd + 1u) % WAVE_BATCH_SIZE);
-    }
-    wave_batch[wr] = sample;
-    wave_wr = next_wr;
-    last_wave_sample = sample;
-    has_new_sample = true;
-}
 
 typedef enum {
     ST_UNINIT = 0,
@@ -60,6 +32,22 @@ typedef enum {
     ST_RETRY_COOLDOWN
 } mqtt_fsm_state_t;
 
+extern UART_HandleTypeDef huart1;
+
+static volatile uint8_t ring_buf[RING_BUF_SIZE];
+static volatile uint16_t rx_head = 0;
+static volatile uint16_t rx_tail = 0;
+
+static char wifi_ssid[36] = WIFI_SSID;
+static char wifi_pass[36] = WIFI_PASS;
+static char status_str[24] = "WIFI: CONNECTING";
+
+static volatile int16_t wave_batch[WAVE_BATCH_SIZE];
+static volatile uint8_t wave_wr = 0;
+static volatile uint8_t wave_rd = 0;
+static int16_t last_wave_sample = 0;
+static bool has_new_sample = false;
+
 static volatile mqtt_fsm_state_t fsm_state = ST_UNINIT;
 static uint32_t state_tick = 0;
 static uint32_t last_pub_tick = 0;
@@ -72,21 +60,9 @@ static uint8_t win4[4] = {0, 0, 0, 0};
 static char online_ascii_win[32];
 static uint8_t online_ascii_len = 0;
 
-void ESP01_UART_RxIRQHandler(void)
-{
-    uint32_t sr = USART1->SR;
-
-    if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
-        uint8_t b = (uint8_t)(USART1->DR & 0xFFu);
-        if (sr & USART_SR_RXNE) {
-            uint16_t next_head = (uint16_t)((rx_head + 1u) % RING_BUF_SIZE);
-            if (next_head != rx_tail) {
-                ring_buf[rx_head] = b;
-                rx_head = next_head;
-            }
-        }
-    }
-}
+/* -------------------------------------------------------------------------- */
+/* Static helpers                                                             */
+/* -------------------------------------------------------------------------- */
 
 static void ESP01_SendByte(uint8_t b)
 {
@@ -204,6 +180,100 @@ static uint16_t MQTT_BuildPublishPacket(uint8_t *pkt, const char *topic,
     idx = (uint16_t)(idx + topic_len);
     memcpy(&pkt[idx], payload, payload_len);
     return (uint16_t)(idx + payload_len);
+}
+
+static void ESP01_HandleMqttOnline(uint8_t bpm, uint8_t spo2, bool finger,
+                                   bool allow_publish, uint32_t now)
+{
+    while (rx_tail != rx_head) {
+        uint8_t b = ring_buf[rx_tail];
+        rx_tail = (uint16_t)((rx_tail + 1u) % RING_BUF_SIZE);
+
+        win4[2] = win4[3];
+        win4[3] = b;
+        if (win4[2] == 0xD0u && win4[3] == 0x00u) {
+            last_pong_tick = now;
+        }
+
+        if (b == '\r' || b == '\n') {
+            online_ascii_len = 0;
+            online_ascii_win[0] = '\0';
+        } else if (b >= 32u && b <= 126u) {
+            if (online_ascii_len < sizeof(online_ascii_win) - 1u) {
+                online_ascii_win[online_ascii_len++] = (char)b;
+                online_ascii_win[online_ascii_len] = '\0';
+            } else {
+                memmove(online_ascii_win, online_ascii_win + 16, sizeof(online_ascii_win) - 17u);
+                online_ascii_len = sizeof(online_ascii_win) - 17u;
+                online_ascii_win[online_ascii_len++] = (char)b;
+                online_ascii_win[online_ascii_len] = '\0';
+            }
+            if (strstr(online_ascii_win, "CLOSED") != NULL ||
+                strstr(online_ascii_win, "DISCONNECT") != NULL) {
+                ESP01_SetStatus("MQTT: OFFLINE");
+                state_tick = now;
+                fsm_state = ST_ESCAPE_SILENCE_1;
+                return;
+            }
+        }
+    }
+
+    if ((now - last_ping_tick >= 15000u) && (now - last_pub_tick >= 35u)) {
+        last_ping_tick = now;
+        const uint8_t ping_pkt[2] = { 0xC0u, 0x00u };
+        ESP01_SendBytes(ping_pkt, 2u);
+    }
+    if (now - last_pong_tick >= 45000u) {
+        ESP01_SetStatus("MQTT: RETRYING");
+        state_tick = now;
+        fsm_state = ST_ESCAPE_SILENCE_1;
+        return;
+    }
+
+    if (!allow_publish || (now - last_pub_tick < 120u)) {
+        return;
+    }
+    last_pub_tick = now;
+
+    int16_t samples[4];
+    uint8_t n_samples = 0;
+    while (wave_rd != wave_wr && n_samples < 4u) {
+        samples[n_samples++] = wave_batch[wave_rd];
+        wave_rd = (uint8_t)((wave_rd + 1u) % WAVE_BATCH_SIZE);
+    }
+    if (n_samples == 0 && has_new_sample) {
+        samples[0] = last_wave_sample;
+        n_samples = 1;
+        has_new_sample = false;
+    }
+    if (n_samples == 0) {
+        return;
+    }
+
+    static char json[120];
+    int pos = snprintf(json, sizeof(json), "{\"b\":%u,\"s\":%u,\"f\":%u,\"w\":[",
+                       bpm, spo2, finger ? 1u : 0u);
+    if (pos < 0 || pos >= (int)sizeof(json) - 16) {
+        return;
+    }
+    for (uint8_t i = 0; i < n_samples; i++) {
+        if (pos >= (int)sizeof(json) - 16) break;
+        if (i > 0) json[pos++] = ',';
+        int n_wr = snprintf(json + pos, sizeof(json) - (size_t)pos, "%d", (int)samples[i]);
+        if (n_wr > 0) pos += n_wr;
+    }
+    if (pos >= (int)sizeof(json) - 3) {
+        return;
+    }
+    json[pos++] = ']';
+    json[pos++] = '}';
+    json[pos] = '\0';
+
+    static uint8_t pub_pkt[160];
+    uint16_t pkt_len = MQTT_BuildPublishPacket(pub_pkt, MQTT_PUB_TOPIC, json, (uint16_t)pos);
+    if (pkt_len > 0) {
+        ESP01_SendBytes(pub_pkt, pkt_len);
+    }
 }
 
 static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, bool finger, bool allow_publish)
@@ -393,98 +463,9 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, bool finger, bool 
         }
         break;
 
-    case ST_MQTT_ONLINE: {
-        while (rx_tail != rx_head) {
-            uint8_t b = ring_buf[rx_tail];
-            rx_tail = (uint16_t)((rx_tail + 1u) % RING_BUF_SIZE);
-
-            win4[2] = win4[3];
-            win4[3] = b;
-            if (win4[2] == 0xD0u && win4[3] == 0x00u) {
-                last_pong_tick = now;
-            }
-
-            if (b == '\r' || b == '\n') {
-                online_ascii_len = 0;
-                online_ascii_win[0] = '\0';
-            } else if (b >= 32u && b <= 126u) {
-                if (online_ascii_len < sizeof(online_ascii_win) - 1u) {
-                    online_ascii_win[online_ascii_len++] = (char)b;
-                    online_ascii_win[online_ascii_len] = '\0';
-                } else {
-                    memmove(online_ascii_win, online_ascii_win + 16, sizeof(online_ascii_win) - 17u);
-                    online_ascii_len = sizeof(online_ascii_win) - 17u;
-                    online_ascii_win[online_ascii_len++] = (char)b;
-                    online_ascii_win[online_ascii_len] = '\0';
-                }
-                if (strstr(online_ascii_win, "CLOSED") != NULL ||
-                    strstr(online_ascii_win, "DISCONNECT") != NULL) {
-                    ESP01_SetStatus("MQTT: OFFLINE");
-                    state_tick = now;
-                    fsm_state = ST_ESCAPE_SILENCE_1;
-                    return;
-                }
-            }
-        }
-
-        if ((now - last_ping_tick >= 15000u) && (now - last_pub_tick >= 35u)) {
-            last_ping_tick = now;
-            const uint8_t ping_pkt[2] = { 0xC0u, 0x00u };
-            ESP01_SendBytes(ping_pkt, 2u);
-        }
-        if (now - last_pong_tick >= 45000u) {
-            ESP01_SetStatus("MQTT: RETRYING");
-            state_tick = now;
-            fsm_state = ST_ESCAPE_SILENCE_1;
-            return;
-        }
-
-        if (allow_publish && (now - last_pub_tick >= 120u)) {
-            last_pub_tick = now;
-
-            int16_t samples[4];
-            uint8_t n_samples = 0;
-            while (wave_rd != wave_wr && n_samples < 4u) {
-                samples[n_samples++] = wave_batch[wave_rd];
-                wave_rd = (uint8_t)((wave_rd + 1u) % WAVE_BATCH_SIZE);
-            }
-            if (n_samples == 0 && has_new_sample) {
-                samples[0] = last_wave_sample;
-                n_samples = 1;
-                has_new_sample = false;
-            }
-            if (n_samples == 0) {
-                break;
-            }
-
-            static char json[120];
-            int pos = snprintf(json, sizeof(json), "{\"b\":%u,\"s\":%u,\"f\":%u,\"w\":[",
-                               bpm, spo2, finger ? 1u : 0u);
-            if (pos < 0 || pos >= (int)sizeof(json) - 16) {
-                break;
-            }
-            for (uint8_t i = 0; i < n_samples; i++) {
-                if (pos >= (int)sizeof(json) - 16) break;
-                if (i > 0) json[pos++] = ',';
-                int n_wr = snprintf(json + pos, sizeof(json) - (size_t)pos, "%d", (int)samples[i]);
-                if (n_wr > 0) pos += n_wr;
-            }
-            if (pos < (int)sizeof(json) - 3) {
-                json[pos++] = ']';
-                json[pos++] = '}';
-                json[pos] = '\0';
-            } else {
-                break;
-            }
-
-            static uint8_t pub_pkt[160];
-            uint16_t pkt_len = MQTT_BuildPublishPacket(pub_pkt, MQTT_PUB_TOPIC, json, (uint16_t)pos);
-            if (pkt_len > 0) {
-                ESP01_SendBytes(pub_pkt, pkt_len);
-            }
-        }
+    case ST_MQTT_ONLINE:
+        ESP01_HandleMqttOnline(bpm, spo2, finger, allow_publish, now);
         break;
-    }
 
     case ST_RETRY_COOLDOWN:
         if (now - state_tick >= 2500u) {
@@ -493,6 +474,39 @@ static void ESP01_StepStateMachine(uint8_t bpm, uint8_t spo2, bool finger, bool 
         }
         break;
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Public APIs                                                                */
+/* -------------------------------------------------------------------------- */
+
+void ESP01_UART_RxIRQHandler(void)
+{
+    uint32_t sr = USART1->SR;
+
+    if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
+        uint8_t b = (uint8_t)(USART1->DR & 0xFFu);
+        if (sr & USART_SR_RXNE) {
+            uint16_t next_head = (uint16_t)((rx_head + 1u) % RING_BUF_SIZE);
+            if (next_head != rx_tail) {
+                ring_buf[rx_head] = b;
+                rx_head = next_head;
+            }
+        }
+    }
+}
+
+void ESP01_AddWaveSample(int16_t sample)
+{
+    uint8_t wr = wave_wr;
+    uint8_t next_wr = (uint8_t)((wr + 1u) % WAVE_BATCH_SIZE);
+    if (next_wr == wave_rd) {
+        wave_rd = (uint8_t)((wave_rd + 1u) % WAVE_BATCH_SIZE);
+    }
+    wave_batch[wr] = sample;
+    wave_wr = next_wr;
+    last_wave_sample = sample;
+    has_new_sample = true;
 }
 
 bool ESP01_InitWiFi(const char *ssid, const char *pass)
@@ -526,7 +540,7 @@ void ESP01_ProcessMQTT(uint8_t bpm, uint8_t spo2, bool finger)
     ESP01_StepStateMachine(bpm, spo2, finger, true);
 }
 
-const char* ESP01_GetStatus(void)
+const char *ESP01_GetStatus(void)
 {
     return status_str;
 }

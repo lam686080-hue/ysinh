@@ -55,8 +55,24 @@ DMA_HandleTypeDef hdma_spi1_tx;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-static float plot_peak = 80.0f;
-static float plot_smooth = 0.0f;
+static float dc_ir = 0.0f, dc_red = 0.0f;
+static float ir_prev2 = 0.0f, ir_prev1 = 0.0f;
+static float ir_max = -1e6f, ir_min = 1e6f;
+static float red_max = -1e6f, red_min = 1e6f;
+static float peak_amp_avg = 50.0f;
+static float bpm_smooth = 0.0f, spo2_smooth = 0.0f;
+static float plot_peak = 80.0f, plot_smooth = 0.0f;
+
+static uint16_t beat_intervals[BEAT_BUF_SIZE] = {0};
+static uint8_t beat_idx = 0, beat_cnt = 0;
+static uint8_t display_bpm = 0, display_spo2 = 0;
+static uint8_t prev_ui_bpm = 255, prev_ui_spo2 = 255;
+
+static uint32_t sample_tick_ms = 0, last_peak_ms = 0, min_rr_ms = 350u;
+static uint32_t last_beat_wall = 0, beat_led_tick = 0;
+static bool finger_detected = false;
+static bool peak_armed = false;
+static bool heart_icon_on = false;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -67,7 +83,8 @@ static void MX_SPI1_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_USART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void App_ResetVitalSigns(void);
+static void App_ProcessPpgSample(uint32_t raw_red, uint32_t raw_ir);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -84,23 +101,7 @@ int main(void)
 
   /* USER CODE BEGIN 1 */
   uint32_t raw_ir = 0, raw_red = 0;
-  float dc_ir = 0.0f, dc_red = 0.0f;
-  float ir_prev2 = 0.0f, ir_prev1 = 0.0f;
-  float ir_max = -1e6f, ir_min = 1e6f;
-  float red_max = -1e6f, red_min = 1e6f;
-  float peak_amp_avg = 50.0f;
-  float bpm_smooth = 0.0f, spo2_smooth = 0.0f;
-
-  uint16_t beat_intervals[BEAT_BUF_SIZE] = {0};
-  uint8_t beat_idx = 0, beat_cnt = 0;
-  uint8_t display_bpm = 0, display_spo2 = 0;
-  uint8_t prev_ui_bpm = 255, prev_ui_spo2 = 255;
-
-  uint32_t sample_tick_ms = 0, last_peak_ms = 0, min_rr_ms = 350u;
-  uint32_t last_fifo_poll = 0, last_ui_tick = 0, last_beat_wall = 0, beat_led_tick = 0;
-  bool finger_detected = false;
-  bool peak_armed = false;
-  bool heart_icon_on = false;
+  uint32_t last_fifo_poll = 0, last_ui_tick = 0;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -157,129 +158,7 @@ int main(void)
 
       for (uint8_t s = 0; s < count; s++) {
         max30102_read_spo2(&raw_red, &raw_ir);
-        dc_ir  += 0.1f * ((float)raw_ir  - dc_ir);
-        dc_red += 0.1f * ((float)raw_red - dc_red);
-
-        float ir_filt  = BandPass_IR(dc_ir - (float)raw_ir);
-        float red_filt = BandPass_Red(dc_red - (float)raw_red);
-        sample_tick_ms += SAMPLE_PERIOD_MS;
-
-        if (dc_ir > 40000.0f && dc_ir < 250000.0f) {
-          finger_detected = true;
-          if (ir_filt > ir_max)   ir_max = ir_filt;
-          if (ir_filt < ir_min)   ir_min = ir_filt;
-          if (red_filt > red_max) red_max = red_filt;
-          if (red_filt < red_min) red_min = red_filt;
-        } else {
-          finger_detected = false;
-          display_bpm = 0;
-          display_spo2 = 0;
-          peak_armed = false;
-          beat_cnt = 0;
-          beat_idx = 0;
-          min_rr_ms = 350u;
-          bpm_smooth = 0.0f;
-          spo2_smooth = 0.0f;
-          peak_amp_avg = 50.0f;
-          ir_max = red_max = -1e6f;
-          ir_min = red_min = 1e6f;
-          BandPass_Reset();
-        }
-
-        if (beat_cnt >= 2) {
-          uint32_t sum_prev = 0;
-          for (uint8_t i = 0; i < beat_cnt; i++) sum_prev += beat_intervals[i];
-          uint32_t avg_prev = sum_prev / beat_cnt;
-          min_rr_ms = (avg_prev * 55u) / 100u;
-          if (min_rr_ms < 300u) min_rr_ms = 300u;
-          if (min_rr_ms > 600u) min_rr_ms = 600u;
-        }
-
-        float thresh = 0.6f * peak_amp_avg;
-        if (thresh < 20.0f) thresh = 20.0f;
-        if (thresh > 80.0f) thresh = 80.0f;
-
-        if (finger_detected && (ir_prev2 < ir_prev1) && (ir_prev1 >= ir_filt) &&
-            (ir_prev1 > thresh) && (!peak_armed || (sample_tick_ms - last_peak_ms >= min_rr_ms))) {
-
-          peak_amp_avg = 0.7f * peak_amp_avg + 0.3f * ir_prev1;
-          bool valid_beat = false;
-
-          if (!peak_armed) {
-            peak_armed = true;
-            last_peak_ms = sample_tick_ms;
-            last_beat_wall = HAL_GetTick();
-            valid_beat = true;
-          } else {
-            uint32_t dt = sample_tick_ms - last_peak_ms;
-            if (dt >= 350u && dt <= 1500u) {
-              last_peak_ms = sample_tick_ms;
-              last_beat_wall = HAL_GetTick();
-              beat_intervals[beat_idx] = (uint16_t)dt;
-              beat_idx = (beat_idx + 1u) % BEAT_BUF_SIZE;
-              if (beat_cnt < BEAT_BUF_SIZE) beat_cnt++;
-
-              uint32_t sum_dt = 0;
-              for (uint8_t i = 0; i < beat_cnt; i++) sum_dt += beat_intervals[i];
-              float bpm = 60000.0f / ((float)sum_dt / (float)beat_cnt);
-              if (bpm >= 40.0f && bpm <= 160.0f && beat_cnt >= 3u) {
-                bpm_smooth = (bpm_smooth < 1.0f) ? bpm : (0.8f * bpm_smooth + 0.2f * bpm);
-                display_bpm = (uint8_t)(bpm_smooth + 0.5f);
-              }
-              valid_beat = true;
-            } else if (dt > 1500u) {
-              last_peak_ms = sample_tick_ms;
-              last_beat_wall = HAL_GetTick();
-            }
-          }
-
-          if (valid_beat) {
-            float ir_ac  = ir_max - ir_min;
-            float red_ac = red_max - red_min;
-            if (ir_ac > 10.0f && dc_ir > 10000.0f && dc_red > 10000.0f) {
-              float R = (red_ac / dc_red) / (ir_ac / dc_ir);
-              float spo2 = 110.0f - 25.0f * R;
-              if (spo2 > 99.0f) spo2 = 99.0f;
-              if (spo2 < 80.0f) spo2 = 80.0f;
-              spo2_smooth = (spo2_smooth < 1.0f) ? spo2 : (0.8f * spo2_smooth + 0.2f * spo2);
-              display_spo2 = (uint8_t)(spo2_smooth + 0.5f);
-            }
-            ir_max = ir_min = ir_filt;
-            red_max = red_min = red_filt;
-            UI_DrawHeartBeat(true);
-            heart_icon_on = true;
-            beat_led_tick = HAL_GetTick();
-          }
-        }
-
-        ir_prev2 = ir_prev1;
-        ir_prev1 = ir_filt;
-
-        UI_UpdateFingerStatus(finger_detected);
-
-        int16_t ppg_plot = 0;
-
-        if (finger_detected) {
-          /* Light smoothing and envelope auto-scaling for 25 Hz PPG trace */
-          plot_smooth = 0.5f * plot_smooth + 0.5f * ir_filt;
-          float abs_val = fabsf(plot_smooth);
-          if (abs_val > plot_peak) {
-            plot_peak = abs_val;
-          } else {
-            plot_peak = 0.985f * plot_peak + 0.015f * 40.0f;
-          }
-          if (plot_peak < 40.0f) plot_peak = 40.0f;
-
-          int32_t scaled = (int32_t)((plot_smooth / plot_peak) * 36.0f);
-          if (scaled > 40)  scaled = 40;
-          if (scaled < -40) scaled = -40;
-          ppg_plot = (int16_t)scaled;
-          UI_DrawWavePoint(ppg_plot);
-        } else {
-          plot_peak = 80.0f;
-          plot_smooth = 0.0f;
-        }
-        ESP01_AddWaveSample(ppg_plot);
+        App_ProcessPpgSample(raw_red, raw_ir);
       }
     }
 
@@ -288,15 +167,7 @@ int main(void)
       heart_icon_on = false;
     }
     if (finger_detected && peak_armed && (HAL_GetTick() - last_beat_wall > 3500u)) {
-      display_bpm = 0;
-      display_spo2 = 0;
-      bpm_smooth = 0.0f;
-      spo2_smooth = 0.0f;
-      beat_cnt = 0;
-      beat_idx = 0;
-      peak_armed = false;
-      ir_max = red_max = -1e6f;
-      ir_min = red_min = 1e6f;
+      App_ResetVitalSigns();
       prev_ui_bpm = 0;
       prev_ui_spo2 = 0;
       UI_UpdateBPM(0);
@@ -533,7 +404,136 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+static void App_ResetVitalSigns(void)
+{
+  display_bpm = 0;
+  display_spo2 = 0;
+  bpm_smooth = 0.0f;
+  spo2_smooth = 0.0f;
+  beat_cnt = 0;
+  beat_idx = 0;
+  peak_armed = false;
+  ir_max = red_max = -1e6f;
+  ir_min = red_min = 1e6f;
+}
 
+static void App_ProcessPpgSample(uint32_t raw_red, uint32_t raw_ir)
+{
+  dc_ir  += 0.1f * ((float)raw_ir  - dc_ir);
+  dc_red += 0.1f * ((float)raw_red - dc_red);
+
+  float ir_filt  = BandPass_IR(dc_ir - (float)raw_ir);
+  float red_filt = BandPass_Red(dc_red - (float)raw_red);
+  sample_tick_ms += SAMPLE_PERIOD_MS;
+
+  if (dc_ir > 40000.0f && dc_ir < 250000.0f) {
+    finger_detected = true;
+    if (ir_filt > ir_max)   ir_max = ir_filt;
+    if (ir_filt < ir_min)   ir_min = ir_filt;
+    if (red_filt > red_max) red_max = red_filt;
+    if (red_filt < red_min) red_min = red_filt;
+  } else {
+    finger_detected = false;
+    min_rr_ms = 350u;
+    peak_amp_avg = 50.0f;
+    App_ResetVitalSigns();
+    BandPass_Reset();
+  }
+
+  if (beat_cnt >= 2) {
+    uint32_t sum_prev = 0;
+    for (uint8_t i = 0; i < beat_cnt; i++) sum_prev += beat_intervals[i];
+    uint32_t avg_prev = sum_prev / beat_cnt;
+    min_rr_ms = (avg_prev * 55u) / 100u;
+    if (min_rr_ms < 300u) min_rr_ms = 300u;
+    if (min_rr_ms > 600u) min_rr_ms = 600u;
+  }
+
+  float thresh = 0.6f * peak_amp_avg;
+  if (thresh < 20.0f) thresh = 20.0f;
+  if (thresh > 80.0f) thresh = 80.0f;
+
+  if (finger_detected && (ir_prev2 < ir_prev1) && (ir_prev1 >= ir_filt) &&
+      (ir_prev1 > thresh) && (!peak_armed || (sample_tick_ms - last_peak_ms >= min_rr_ms))) {
+
+    peak_amp_avg = 0.7f * peak_amp_avg + 0.3f * ir_prev1;
+    bool valid_beat = false;
+
+    if (!peak_armed) {
+      peak_armed = true;
+      last_peak_ms = sample_tick_ms;
+      last_beat_wall = HAL_GetTick();
+      valid_beat = true;
+    } else {
+      uint32_t dt = sample_tick_ms - last_peak_ms;
+      if (dt >= 350u && dt <= 1500u) {
+        last_peak_ms = sample_tick_ms;
+        last_beat_wall = HAL_GetTick();
+        beat_intervals[beat_idx] = (uint16_t)dt;
+        beat_idx = (beat_idx + 1u) % BEAT_BUF_SIZE;
+        if (beat_cnt < BEAT_BUF_SIZE) beat_cnt++;
+
+        uint32_t sum_dt = 0;
+        for (uint8_t i = 0; i < beat_cnt; i++) sum_dt += beat_intervals[i];
+        float bpm = 60000.0f / ((float)sum_dt / (float)beat_cnt);
+        if (bpm >= 40.0f && bpm <= 160.0f && beat_cnt >= 3u) {
+          bpm_smooth = (bpm_smooth < 1.0f) ? bpm : (0.8f * bpm_smooth + 0.2f * bpm);
+          display_bpm = (uint8_t)(bpm_smooth + 0.5f);
+        }
+        valid_beat = true;
+      } else if (dt > 1500u) {
+        last_peak_ms = sample_tick_ms;
+        last_beat_wall = HAL_GetTick();
+      }
+    }
+
+    if (valid_beat) {
+      float ir_ac  = ir_max - ir_min;
+      float red_ac = red_max - red_min;
+      if (ir_ac > 10.0f && dc_ir > 10000.0f && dc_red > 10000.0f) {
+        float R = (red_ac / dc_red) / (ir_ac / dc_ir);
+        float spo2 = 110.0f - 25.0f * R;
+        if (spo2 > 99.0f) spo2 = 99.0f;
+        if (spo2 < 80.0f) spo2 = 80.0f;
+        spo2_smooth = (spo2_smooth < 1.0f) ? spo2 : (0.8f * spo2_smooth + 0.2f * spo2);
+        display_spo2 = (uint8_t)(spo2_smooth + 0.5f);
+      }
+      ir_max = ir_min = ir_filt;
+      red_max = red_min = red_filt;
+      UI_DrawHeartBeat(true);
+      heart_icon_on = true;
+      beat_led_tick = HAL_GetTick();
+    }
+  }
+
+  ir_prev2 = ir_prev1;
+  ir_prev1 = ir_filt;
+
+  UI_UpdateFingerStatus(finger_detected);
+
+  int16_t ppg_plot = 0;
+  if (finger_detected) {
+    /* Light smoothing and envelope auto-scaling for 25 Hz PPG trace */
+    plot_smooth = 0.5f * plot_smooth + 0.5f * ir_filt;
+    float abs_val = fabsf(plot_smooth);
+    if (abs_val > plot_peak) {
+      plot_peak = abs_val;
+    } else {
+      plot_peak = 0.985f * plot_peak + 0.015f * 40.0f;
+    }
+    if (plot_peak < 40.0f) plot_peak = 40.0f;
+
+    int32_t scaled = (int32_t)((plot_smooth / plot_peak) * 36.0f);
+    if (scaled > 40)  scaled = 40;
+    if (scaled < -40) scaled = -40;
+    ppg_plot = (int16_t)scaled;
+    UI_DrawWavePoint(ppg_plot);
+  } else {
+    plot_peak = 80.0f;
+    plot_smooth = 0.0f;
+  }
+  ESP01_AddWaveSample(ppg_plot);
+}
 /* USER CODE END 4 */
 
 /**

@@ -19,6 +19,17 @@ static uint16_t wave_y_prev = WAVE_Y_CENTER;
 static int8_t last_finger_state = -1;
 static char last_net_status[24] = "";
 
+static void UI_DrawMetricValue(uint16_t x, uint8_t value, uint16_t color)
+{
+    char buf[8];
+    if (value == 0) {
+        snprintf(buf, sizeof(buf), "---");
+    } else {
+        snprintf(buf, sizeof(buf), "%3u", value);
+    }
+    ILI9341_DrawText(buf, x, 48, color, BLACK, Font_16x26);
+}
+
 void UI_InitLayout(void)
 {
     wave_x_curr = WAVE_X_MIN;
@@ -47,17 +58,6 @@ void UI_InitLayout(void)
 
     UI_UpdateBPM(0);
     UI_UpdateSpO2(0);
-}
-
-static void UI_DrawMetricValue(uint16_t x, uint8_t value, uint16_t color)
-{
-    char buf[8];
-    if (value == 0) {
-        snprintf(buf, sizeof(buf), "---");
-    } else {
-        snprintf(buf, sizeof(buf), "%3u", value);
-    }
-    ILI9341_DrawText(buf, x, 48, color, BLACK, Font_16x26);
 }
 
 void UI_UpdateBPM(uint8_t bpm)
